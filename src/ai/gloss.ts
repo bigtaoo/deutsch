@@ -29,7 +29,13 @@ export interface GlossItem {
 export async function glossWithAi(items: GlossItem[]): Promise<string[]> {
   const token = await getSessionToken();
   if (!token) throw new Error('尚未登录，无法使用 AI');
-  const { glosses } = await syncFetch<{ glosses: string[] }>('/v1/ai/gloss', { method: 'POST', body: { items }, token });
+  const { glosses } = await syncFetch<{ glosses: string[] }>('/v1/ai/gloss', {
+    method: 'POST',
+    body: { items },
+    token,
+    // 一批 40 条，模型要逐条写，默认的 30 秒不够。
+    timeoutMs: 120_000,
+  });
   return glosses;
 }
 

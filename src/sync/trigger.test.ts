@@ -31,7 +31,11 @@ const {
   scheduleLessonSync,
   cancelScheduledSyncs,
   syncNow,
+  pullSyncNow,
+  resetPullForTests,
+  startSyncAutoRetry,
 } = await import('./trigger');
+const { getPullActivity, resetPullActivityForTests } = await import('./pullActivity');
 
 function vocab(overrides: Partial<VocabEntry>): VocabEntry {
   return {
@@ -94,9 +98,12 @@ function bodyOf(fetchMock: ReturnType<typeof respondWith>, callIndex: number): {
 beforeEach(() => {
   getSessionToken.mockResolvedValue('tok');
   setSyncHooks({});
+  resetPullForTests();
+  resetPullActivityForTests();
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   const db = await getDB();
@@ -410,5 +417,200 @@ describe('syncNow 与音频上传（变更 69）', () => {
     await Promise.resolve();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+// §0 变更 95：「电脑上加的课，手机上一直不来」。成因的第二半：拉取的单飞锁原来不会过期 ——
+// 一趟拉取卡住（iOS 挂起 WebView 时正在飞的请求可能永远不回来），之后每次回前台拿到的
+// 都是那个死掉的 Promise，直到把 App 从后台划掉。
+describe('拉取单飞锁会过期（§0 变更 95）', () => {
+  /** 列表请求挂住，直到测试自己放行；放行时给一个空列表。 */
+  function hangingList() {
+    const releases: Array<() => void> = [];
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          releases.push(() => resolve(jsonResponse(200, { docs: [] })));
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return { fetchMock, releaseAll: () => releases.splice(0).forEach((release) => release()) };
+  }
+
+  it('卡住的那趟没过期之前，后来的调用跟着它等，不另起一趟', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { fetchMock, releaseAll } = hangingList();
+    const first = pullSyncNow({ force: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    vi.setSystemTime(Date.now() + 179_000);
+    void pullSyncNow({ force: true });
+    await Promise.resolve();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    releaseAll();
+    await first;
+  });
+
+  it('卡过三分钟：下一次调用不再等它，自己去拉 —— 这一条在变更之前会红', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { fetchMock, releaseAll } = hangingList();
+    void pullSyncNow({ force: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    vi.setSystemTime(Date.now() + 181_000);
+    void pullSyncNow({ force: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    releaseAll();
+  });
+
+  it('被顶替的旧那趟后来回来了，也不会把新那趟的锁拆掉', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const releases: Array<() => void> = [];
+    const fetchMock = vi.fn(
+      () => new Promise<Response>((resolve) => releases.push(() => resolve(jsonResponse(200, { docs: [] })))),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const old = pullSyncNow({ force: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    vi.setSystemTime(Date.now() + 181_000);
+    const fresh = pullSyncNow({ force: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    releases[0]!(); // 旧的回来了
+    await old;
+    // 新那趟还在飞：再调一次应当跟着它等，而不是第三次去拉
+    void pullSyncNow({ force: true });
+    await Promise.resolve();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(getPullActivity().runningSince).not.toBeNull();
+
+    releases[1]!();
+    await fresh;
+    expect(getPullActivity().runningSince).toBeNull();
+  });
+});
+
+describe('拉取状态给芯片看（§0 变更 95）', () => {
+  it('正在拉 → runningSince；离线失败 → 记下人话；下一次成功 → 清掉', async () => {
+    const onChange = vi.fn();
+    setSyncHooks({ onChange });
+    let rejectNow!: (err: Error) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((_resolve, reject) => (rejectNow = reject))),
+    );
+    const pending = pullSyncNow({ force: true });
+    await vi.waitFor(() => expect(getPullActivity().runningSince).not.toBeNull());
+    // 开始那一刻就通知了 UI —— 否则芯片要等这趟跑完才知道它在跑
+    expect(onChange).toHaveBeenCalled();
+
+    rejectNow(new TypeError('Load failed')); // Safari 离线时的原话
+    expect(await pending).toBeNull();
+    expect(getPullActivity()).toMatchObject({ runningSince: null, lastError: '连不上服务器（离线？）' });
+    expect(getPullActivity().lastErrorAt).not.toBeNull();
+
+    respondWith(jsonResponse(200, { docs: [] }));
+    await pullSyncNow({ force: true });
+    expect(getPullActivity()).toEqual({ runningSince: null, lastError: null, lastErrorAt: null });
+  });
+
+  it('服务器报错：原因照服务器的原话记', async () => {
+    respondWith(jsonResponse(502, { error: '网关坏了' }));
+    await pullSyncNow({ force: true });
+    expect(getPullActivity().lastError).toContain('网关坏了');
+  });
+});
+
+describe('syncNow：推卡住了，拉照样走（§0 变更 95）', () => {
+  it('推送阶段 45 秒还没完：不再等它，先去拉', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    await putLesson(lesson({ id: 'l1' })); // 一次性修复会推它一遍 —— 这个 PUT 永远不回来
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+      init?.method === 'PUT'
+        ? new Promise<Response>(() => {})
+        : Promise.resolve(jsonResponse(200, { docs: [] })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const lists = () => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === 'GET').length;
+
+    const done = syncNow({ force: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1)); // 只有那个 PUT
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(lists()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(lists()).toBe(1));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // 让那个 PUT 自己的死线也走完，别把挂着的推送留给下一个用例
+    await vi.advanceTimersByTimeAsync(60_000);
+    await done;
+    warn.mockRestore();
+  });
+
+  it('推得快就不等满上限 —— 正常时先推后拉的顺序不变', async () => {
+    const order: string[] = [];
+    await putLesson(lesson({ id: 'l1' }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        order.push(init?.method ?? 'GET');
+        return init?.method === 'PUT'
+          ? jsonResponse(200, { version: 1, updatedAt: 1 })
+          : jsonResponse(200, { docs: [] });
+      }),
+    );
+    await syncNow({ force: true });
+    expect(order).toEqual(['PUT', 'GET']);
+  });
+});
+
+describe('回到前台就同步（§0 变更 95：不只靠原生 resume）', () => {
+  function setVisibility(state: DocumentVisibilityState) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  it('页面变回可见 → 推 + 拉一次；变成隐藏不动；取消订阅之后都不动', async () => {
+    const fetchMock = vi.fn(async (_url: string) => jsonResponse(200, { docs: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    // 只数拉取（列文档）那一下：syncNow 顺带问的速背词库不归这里管
+    const pulls = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/v1/docs')).length;
+    // 一次性修复先跑掉，免得它在这里混进一个 PUT
+    await syncNow({ force: true });
+    resetPullForTests();
+    fetchMock.mockClear();
+
+    const stop = startSyncAutoRetry();
+    setVisibility('hidden');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(pulls()).toBe(0);
+
+    setVisibility('visible');
+    await vi.waitFor(() => expect(pulls()).toBe(1));
+
+    stop();
+    resetPullForTests();
+    setVisibility('visible');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(pulls()).toBe(1);
+  });
+
+  it('和原生 resume 同时触发：只拉一趟（节流 + 单飞兜着）', async () => {
+    const fetchMock = vi.fn(async (_url: string) => jsonResponse(200, { docs: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    // 只数拉取（列文档）那一下：syncNow 顺带问的速背词库不归这里管
+    const pulls = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/v1/docs')).length;
+    await syncNow({ force: true });
+    resetPullForTests();
+    fetchMock.mockClear();
+
+    const stop = startSyncAutoRetry();
+    setVisibility('visible');
+    void syncNow(); // main.tsx 的 onResume
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(pulls()).toBe(1);
+    stop();
   });
 });

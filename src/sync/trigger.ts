@@ -31,6 +31,7 @@ import { getDrillState, mergeDrillStates, normalizeDrillState, putDrillState } f
 import { refreshWordbank } from '@/drill/wordbank';
 import type { Lesson, Settings, VocabEntry } from '@/types/models';
 import { SyncAuthError, SyncConflictError } from './client';
+import { markPullFailed, markPullStarted, markPullSucceeded } from './pullActivity';
 import { getSessionToken } from './session';
 import {
   AI_CACHE_DOC_ID,
@@ -415,23 +416,49 @@ export async function drainSyncQueue(): Promise<void> {
  */
 const PULL_THROTTLE_MS = 60_000;
 
+/**
+ * 一趟拉取超过这么久还没回来，就不再让后来的调用等它（§0 变更 95）。
+ *
+ * 每个请求本身都有死线（client.ts 的 `SYNC_TIMEOUT_MS`），一趟正常跑完远用不了这么久；
+ * 这一层只防一件事：**万一哪一步又漏了死线**，单飞锁不能变成「这个会话里再也拉不了」。
+ * 原来的锁没有过期 —— iOS 把 WebView 挂起时正在飞的请求可能永远不回来，
+ * 之后每一次回前台拿到的都是那个死掉的 Promise，直到把 App 从后台划掉。
+ * 形状照热更的 `IN_FLIGHT_STALE_MS`（变更 61），同一种坏法。
+ */
+const PULL_STALE_MS = 180_000;
+
+/**
+ * `syncNow()` 里「先推后拉」的那个「先」最多等多久。
+ * 推送队列里每一项都有死线，但项数不定；推不动的时候不能让拉也跟着停 ——
+ * 「电脑上加的课手机上不来」比「这台设备的改动晚一点上去」更难被察觉。
+ */
+const PUSH_BEFORE_PULL_MAX_MS = 45_000;
+
 let lastPullStartedAt = 0;
-let pullInFlight: Promise<PullResult | null> | null = null;
+let pullInFlight: { promise: Promise<PullResult | null>; startedAt: number } | null = null;
 
 /**
  * 拉一次，失败不抛。返回 null = 没跑（未登录 / 被节流 / 出错）。
  *
  * **单飞**：启动那一刻 App.tsx 和 onResume 可能几乎同时调进来，
  * 两个并发的拉取会各自 rememberVersion，互相把对方的合并结果当成「远端新值」。
+ * 单飞的锁会过期，见 `PULL_STALE_MS`。
  */
 export async function pullSyncNow(options: { force?: boolean } = {}): Promise<PullResult | null> {
   const token = await getSessionToken();
   if (!token) return null;
-  if (pullInFlight) return pullInFlight;
-  if (!options.force && Date.now() - lastPullStartedAt < PULL_THROTTLE_MS) return null;
+  const now = Date.now();
+  if (pullInFlight && now - pullInFlight.startedAt < PULL_STALE_MS) return pullInFlight.promise;
+  if (!options.force && now - lastPullStartedAt < PULL_THROTTLE_MS) return null;
 
-  lastPullStartedAt = Date.now();
-  pullInFlight = (async () => {
+  lastPullStartedAt = now;
+  const entry = { promise: Promise.resolve<PullResult | null>(null), startedAt: now };
+  pullInFlight = entry;
+  markPullStarted(now);
+  hooks.onChange?.();
+  entry.promise = (async () => {
+    // 被一趟更新的拉取顶替之后（锁过期），这一趟的结局就不该再改状态了。
+    const current = () => pullInFlight === entry;
     try {
       const result = await pullFromServer({ force: options.force });
       // 合并把别的设备的数据写进了本地库 —— 内存里的 store 得重读，否则界面还是旧的。
@@ -447,30 +474,60 @@ export async function pullSyncNow(options: { force?: boolean } = {}): Promise<Pu
 
       // 单个文档坏掉不让整次拉取失败（pull.ts），但也不能一声不响。
       if (result.failures.length > 0) console.warn('[sync] 拉取时有文档失败：', result.failures);
+      if (current()) markPullSucceeded();
       return result;
     } catch (err) {
       if (err instanceof SyncAuthError) hooks.onSessionExpired?.();
-      // 别的错误（离线、服务器 5xx）不报警：状态条上「上次拉取」的时间会自己变旧，
-      // 那是比一条时隐时现的红字更诚实的信号。
+      // 别的错误（离线、超时、服务器 5xx）不弹红字：芯片里「上次拉取」那一行自己会变旧，
+      // 点开能看到这次为什么没拉成（§12.3.1）——那是比一条时隐时现的横幅更诚实的信号。
+      if (current()) markPullFailed(describeError(err), Date.now());
       return null;
     } finally {
-      pullInFlight = null;
+      if (current()) pullInFlight = null;
       hooks.onChange?.();
     }
   })();
-  return pullInFlight;
+  return entry.promise;
+}
+
+/** 失败原因写给人看：离线、超时、服务器报错各说各的。 */
+function describeError(err: unknown): string {
+  if (err instanceof Error && err.message) {
+    // Safari 的离线报错是一句「Load failed」，Chrome 是「Failed to fetch」—— 都翻成人话。
+    if (err.name === 'TypeError') return '连不上服务器（离线？）';
+    return err.message;
+  }
+  return String(err);
 }
 
 /**
  * FR-11.19：一次完整的同步 —— 先把排队的推出去，再拉一次。
- * 启动（App.tsx）、回前台（main.tsx 的 onResume）、网络恢复都走这条。
+ * 启动（App.tsx）、回前台（main.tsx 的 onResume + 本文件的 visibilitychange）、网络恢复都走这条；
+ * 状态芯片上的「现在拉一次」也是它（带 force）。
  *
  * 先推后拉：推完再拉，远端拿到的就是这台设备的最新状态，
  * 于是拉回来的合并结果不会把刚要推的东西判成「本地更旧」。
+ * 但「先」有上限（`PUSH_BEFORE_PULL_MAX_MS`）：推卡住了，拉照样走 —— 合并按 updatedAt，
+ * 先拉后推只是多一次 409 往返，不会丢东西。
  */
 export async function syncNow(options: { force?: boolean } = {}): Promise<void> {
-  await repairUnpushed();
-  await drainSyncQueue();
+  const pushPhase = (async () => {
+    await repairUnpushed();
+    await drainSyncQueue();
+  })();
+  // 超过上限之后它才失败的话，没人在等它了 —— 记一笔，别变成未处理的拒绝。
+  pushPhase.catch((err: unknown) => console.warn('[sync] 推送阶段失败', err));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      pushPhase,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, PUSH_BEFORE_PULL_MAX_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   await pullSyncNow(options);
   // 变更 69：还没传上服务器的手动课音频。不等它 —— 一本书上百 MB，启动不该被它拖住；
   // 它自己单飞、幂等，失败了下一次 syncNow 再扫到。
@@ -483,6 +540,12 @@ export async function syncNow(options: { force?: boolean } = {}): Promise<void> 
   // e2e 当场抓到过（本机构建的 origin 不在服务器的跨域白名单里，控制台多一条红字）。
   // 没登录的设备照样能拿到词库：打开速背页那一刻 DrillPage 自己会问。
   if (await getSessionToken()) void refreshWordbank();
+}
+
+/** 测试用：丢掉上一个用例留下的拉取状态（有的用例故意让请求永远不回来）。 */
+export function resetPullForTests(): void {
+  pullInFlight = null;
+  lastPullStartedAt = 0;
 }
 
 /**
@@ -504,7 +567,25 @@ async function repairUnpushed(): Promise<void> {
   await putMeta(META_KEYS.syncRepairedAt, Date.now());
 }
 
-/** 启动时调一次：网络恢复即自动推 + 拉。返回取消订阅函数。 */
+/**
+ * 启动时调一次：网络恢复、页面回到前台时自动推 + 拉。返回取消订阅函数。
+ *
+ * **回到前台为什么在这里还要再接一遍**（§0 变更 95）：原生壳另有一条 Capacitor 的 `resume`
+ * （main.tsx → native.ts），但那条要先取一个插件 chunk 才挂得上，而「取 chunk 永远不回来」
+ * 在 iOS 壳上已经真实发生过（变更 59）—— 挂不上的症状是「手机只在冷启动时拉」，
+ * 而后台音频模式（变更 84）开了之后，App 几乎不再冷启动。`visibilitychange` 是浏览器自己的事件，
+ * 什么都不用取；两条都触发时由拉取的 60 秒节流与单飞兜着，只跑一趟。
+ * 桌面浏览器切回这个标签页也走它 —— 那同样是「拿起另一台设备」。
+ */
 export function startSyncAutoRetry(): () => void {
-  return onNetworkRestored(() => void syncNow());
+  const stopOnline = onNetworkRestored(() => void syncNow());
+  if (typeof document === 'undefined') return stopOnline;
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') void syncNow();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  return () => {
+    stopOnline();
+    document.removeEventListener('visibilitychange', onVisible);
+  };
 }

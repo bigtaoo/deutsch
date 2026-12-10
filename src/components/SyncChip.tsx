@@ -33,6 +33,28 @@ function ago(timestamp: number | null): string {
   return days === 0 ? '今天' : `${days} 天前`;
 }
 
+function hhmm(date: Date): string {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * 浮层里的时刻，精确到分钟（§0 变更 95）：`今天 14:32` / `昨天 22:10` / `12月7日 09:15（3 天前）`。
+ *
+ * 原来只说「今天 / N 天前」。那回答不了真正要问的那个问题 ——「我刚在电脑上加的那一课之后，
+ * 这台设备拉过没有？」：电脑上 14:31 加的课，手机上写着「上次拉取 今天」，
+ * 可能是 14:40 拉的，也可能是早上 8 点。按日历日算（不是按 24 小时），跟人说「今天」的意思一致。
+ */
+export function clock(timestamp: number | null, now: number = Date.now()): string {
+  if (timestamp === null) return '从未';
+  const date = new Date(timestamp);
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const dayDiff = Math.round((startOfToday.getTime() - new Date(date).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (dayDiff <= 0) return `今天 ${hhmm(date)}`;
+  if (dayDiff === 1) return `昨天 ${hhmm(date)}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${hhmm(date)}（${dayDiff} 天前）`;
+}
+
 interface Summary {
   tone: NoteTone;
   label: string;
@@ -111,10 +133,19 @@ export function SyncChip() {
                 </a>
               )}
             </Row>
-            <Row label="上次推送">{ago(state.lastSuccessAt)}</Row>
+            <Row label="上次推送">{clock(state.lastSuccessAt)}</Row>
             {/* 拉那一半必须单独一行（FR-11.19）：它停了的症状是「别的设备上的东西
                 一直不来」，而那看起来跟「我最近没在别的设备上练」一模一样。 */}
-            <Row label="上次拉取">{ago(state.lastPullAt)}</Row>
+            <Row label="上次拉取">
+              {state.pullRunningSince !== null ? <span className="text-muted">正在拉取…</span> : clock(state.lastPullAt)}
+            </Row>
+            {/* 拉取失败不弹横幅（trigger.ts 的 pullSyncNow），但点开之后要说得出为什么没拉成 ——
+                否则「上次拉取」变旧时，人只能猜是离线、服务器挂了，还是这台设备根本没去拉。 */}
+            {state.pullRunningSince === null && state.pullError && (
+              <p className="text-warn">
+                {state.pullErrorAt !== null && `${clock(state.pullErrorAt)} `}没拉成：{state.pullError}
+              </p>
+            )}
             <Row label="待推送">
               <span className={state.pendingCount > 0 ? 'text-warn' : undefined}>{state.pendingCount} 项</span>
               {state.pendingCount > 0 && (
@@ -124,6 +155,18 @@ export function SyncChip() {
               )}
             </Row>
             {state.errorMessage && <p className="text-danger">{state.errorMessage}</p>}
+            {/* 「现在拉一次」任何时候都在（§0 变更 95）。自动拉取在启动 / 回前台 / 网络恢复时跑，
+                但「我刚在电脑上加了一课，手机上现在就要」这件事不该等系统发一个事件 ——
+                也不该是「把 App 从后台划掉再打开」这种只有知道内情的人才会的手法。 */}
+            {state.status === 'signed-in' && (
+              <button
+                className="block pt-1 underline disabled:no-underline disabled:text-faint"
+                disabled={state.pullRunningSince !== null}
+                onClick={() => void syncNow({ force: true })}
+              >
+                现在拉一次
+              </button>
+            )}
             <a
               className="block pt-1 text-muted underline"
               href={href({ name: 'settings' })}

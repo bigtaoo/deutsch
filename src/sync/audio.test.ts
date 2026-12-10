@@ -54,7 +54,10 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('sha256Hex', () => {
   it('与服务器那边 node:crypto 算的一致（空串的 SHA-256）', async () => {
@@ -351,5 +354,40 @@ describe('hasServerAudio', () => {
         lesson('d', { source: { type: 'dw', dwLessonId: '1', sourceUrl: '' }, audioRef: { sha256: 'a'.repeat(64), bytes: 1 } }),
       ),
     ).toBe(false);
+  });
+});
+
+// §0 变更 95：传音频也要有死线，但不能是那 30 秒 —— 一本书一章十几 MB，手机网络下十几秒很正常。
+describe('传输死线（§0 变更 95）', () => {
+  it('按字节数放宽：起步 60 秒，每 32 KB 再加 1 秒（约 256 kbps 的底线）', () => {
+    expect(audio.transferTimeoutMs(0)).toBe(60_000);
+    expect(audio.transferTimeoutMs(32_768)).toBe(61_000);
+    // 一首 64kbps 单声道的 Aufgabe（约 3 MB）：至少给到两分多钟
+    expect(audio.transferTimeoutMs(3_000_000)).toBeGreaterThan(120_000);
+  });
+
+  it('下载卡住：到点报超时，不一直挂着', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    const ref = { sha256: 'x', bytes: 0, contentType: 'audio/mpeg' };
+    let settled: unknown = 'pending';
+    void audio.downloadAudio(ref).catch((e: unknown) => (settled = e));
+    await vi.advanceTimersByTimeAsync(audio.transferTimeoutMs(0) - 1);
+    expect(settled).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect((settled as Error).name).toBe('SyncTimeoutError');
+  });
+
+  it('扫描卡住超过 30 分钟：下一次调用不再等它，自己重扫 —— 单飞锁同样会过期', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    audio.registerAudioUploadDeps({ saveAudioRef: vi.fn(async () => {}) });
+    getSessionToken.mockReturnValueOnce(new Promise(() => {})); // 第一趟永远问不出登录态
+    const first = audio.uploadPendingAudio();
+    vi.setSystemTime(Date.now() + 29 * 60_000);
+    expect(audio.uploadPendingAudio()).toBe(first);
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    const second = audio.uploadPendingAudio();
+    expect(second).not.toBe(first);
+    await expect(second).resolves.toBe(0);
   });
 });

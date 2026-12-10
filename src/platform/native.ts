@@ -65,6 +65,37 @@ export function initNativeShell(hooks: NativeShellHooks = {}): void {
     const platform = await nativePlatform();
     if (platform === 'web') return;
 
+    // 兜底：五秒之后无论 React 那边发生了什么都把启动图关掉。挂在最前面 —— 原来排在
+    // 状态栏那次没有死线的过桥调用后面，那一步不回来，这个兜底也就跟着没了。
+    setTimeout(() => void hideNativeSplash(), 5000);
+
+    // resume 钩子单独一条、**最先**挂（§0 变更 95）。它原来排在状态栏后面：
+    // 先 `import('@capacitor/status-bar')`、再一次没有死线的 `setStyle` 过桥调用，
+    // 这两步里任何一步不回来（变更 50/59 在这个壳上都真实发生过），resume 就永远挂不上 ——
+    // 症状是「手机只在冷启动时拉」。状态栏是观感，回前台补推 / 拉取是数据，不能让前者挡住后者。
+    // 另外 sync/trigger.ts 还接了一条浏览器自己的 visibilitychange 兜底，这条挂不上也不至于停摆。
+    void (async () => {
+      try {
+        const { App } = await import('@capacitor/app');
+
+        if (platform === 'android') {
+          // 硬件返回键。hash 路由的每次跳转都进了 history，所以 canGoBack 时退一格
+          // 就是「回上一页」；到根了再按才退出应用 —— 默认行为是**任何一次按下都直接
+          // 退出应用**，在跟读页误触一下就等于把整个循环关掉。
+          await App.addListener('backButton', ({ canGoBack }) => {
+            if (canGoBack) window.history.back();
+            else void App.exitApp();
+          });
+        }
+
+        const { onResume } = hooks;
+        if (onResume) await App.addListener('resume', () => onResume());
+      } catch {
+        // 拿不到 App 插件时退化成「没有返回键接管、没有 resume 钩子」，
+        // 而不是让整个初始化抛出去。
+      }
+    })();
+
     try {
       const { StatusBar, Style } = await import('@capacitor/status-bar');
       // Style.Light = 浅色背景下的深色文字。应用主体是白底（导航 bg-white），
@@ -80,28 +111,5 @@ export function initNativeShell(hooks: NativeShellHooks = {}): void {
     } catch {
       // 状态栏是纯观感，失败不影响任何功能。
     }
-
-    try {
-      const { App } = await import('@capacitor/app');
-
-      if (platform === 'android') {
-        // 硬件返回键。hash 路由的每次跳转都进了 history，所以 canGoBack 时退一格
-        // 就是「回上一页」；到根了再按才退出应用 —— 默认行为是**任何一次按下都直接
-        // 退出应用**，在跟读页误触一下就等于把整个循环关掉。
-        await App.addListener('backButton', ({ canGoBack }) => {
-          if (canGoBack) window.history.back();
-          else void App.exitApp();
-        });
-      }
-
-      const { onResume } = hooks;
-      if (onResume) await App.addListener('resume', () => onResume());
-    } catch {
-      // 同上：拿不到 App 插件时退化成「没有返回键接管、没有 resume 钩子」，
-      // 而不是让整个初始化抛出去。
-    }
-
-    // 兜底：五秒之后无论 React 那边发生了什么都把启动图关掉。
-    setTimeout(() => void hideNativeSplash(), 5000);
   })();
 }

@@ -34,7 +34,10 @@ export function refreshWordbank(): Promise<CachedWordbank | undefined> {
     if (!isSyncConfigured()) return cached;
     try {
       const have = cached ? `?have=${encodeURIComponent(cached.version)}` : '';
-      const res = await syncFetch<WordbankResponse>(`/v1/wordbank${have}`);
+      const res = await syncFetch<WordbankResponse>(`/v1/wordbank${have}`, {
+        // 整个词库几千条，第一次下要几百 KB。
+        timeoutMs: 60_000,
+      });
       if (res.unchanged) {
         if (!cached) return undefined;
         const touched = { ...cached, fetchedAt: Date.now() };

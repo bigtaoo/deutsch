@@ -7,6 +7,7 @@ import { META_KEYS } from '@/db/schema';
 import { isSyncConfigured } from '@/sync/config';
 import { alarmingCount, getQueue } from '@/sync/queue';
 import { forgetAllVersions } from '@/sync/docs';
+import { getPullActivity } from '@/sync/pullActivity';
 import {
   getSession,
   refreshAccount,
@@ -35,6 +36,11 @@ interface SyncState {
   lastPullAt: number | null;
   pendingCount: number;
   errorMessage: string | null;
+  /** 正在跑的那趟拉取从什么时候开始；没在跑是 null（§0 变更 95，只在内存里）。 */
+  pullRunningSince: number | null;
+  /** 上一趟拉取为什么没成；成了就是 null。「上次拉取」变旧时，这一行说的是为什么。 */
+  pullError: string | null;
+  pullErrorAt: number | null;
 
   /** 启动时调用一次：从 IndexedDB 读回上次的登录状态，不阻塞渲染。 */
   hydrate: () => Promise<void>;
@@ -57,6 +63,9 @@ export const useSyncStore = create<SyncState>((set, get) => ({
   lastPullAt: null,
   pendingCount: 0,
   errorMessage: null,
+  pullRunningSince: null,
+  pullError: null,
+  pullErrorAt: null,
 
   hydrate: async () => {
     if (!isSyncConfigured()) {
@@ -113,10 +122,14 @@ export const useSyncStore = create<SyncState>((set, get) => ({
       getQueue(),
       getMeta<PersistedSyncStatus>(META_KEYS.syncStatus),
     ]);
+    const pull = getPullActivity();
     set({
       pendingCount: alarmingCount(queue),
       lastSuccessAt: persisted?.lastSuccessAt ?? null,
       lastPullAt: persisted?.lastPullAt ?? null,
+      pullRunningSince: pull.runningSince,
+      pullError: pull.lastError,
+      pullErrorAt: pull.lastErrorAt,
     });
   },
 

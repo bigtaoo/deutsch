@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { syncFetch, SyncApiError, SyncAuthError, SyncConflictError } from './client';
+import {
+  syncFetch,
+  SyncApiError,
+  SyncAuthError,
+  SyncConflictError,
+  SyncTimeoutError,
+  SYNC_TIMEOUT_MS,
+} from './client';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -9,6 +16,7 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -74,5 +82,100 @@ describe('syncFetch', () => {
     const err = await syncFetch('/v1/docs', { token: 't' }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SyncApiError);
     expect((err as SyncApiError).status).toBe(502);
+  });
+});
+
+// §0 变更 95：手机上「电脑加的课一直不来」的成因之一 —— 一个永远不回来的请求，
+// 加上一把不会过期的单飞锁，等于这个会话里再也拉不了。这里钉住第一半：每个请求都有死线。
+describe('死线（§0 变更 95）', () => {
+  /** 一个真的「永远不回来」的 fetch：连 abort 都不理（iOS 挂起 WebView 时就是这样）。 */
+  function hangForever() {
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('请求永远不回来、也不理 abort：到点照样抛 SyncTimeoutError，而不是一直挂着', async () => {
+    hangForever();
+    const err = await syncFetch('/v1/docs', { token: 't', timeoutMs: 30 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SyncTimeoutError);
+    // 它也是 SyncApiError —— 调用方原来对「请求失败」的处理（排队重试、记失败）原样接得住
+    expect(err).toBeInstanceOf(SyncApiError);
+    expect((err as SyncTimeoutError).ms).toBe(30);
+  });
+
+  it('到点会 abort 底层请求 —— 不留一个还在占着连接的请求', async () => {
+    let seen: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        seen = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }),
+    );
+    const err = await syncFetch('/v1/docs', { token: 't', timeoutMs: 30 }).catch((e: unknown) => e);
+    // 底层被 abort 抛的是 AbortError，但调用方看到的必须是「超时」，不是一个莫名其妙的「被取消」
+    expect(err).toBeInstanceOf(SyncTimeoutError);
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it('响应头回来了、响应体却一直读不完：同样算超时（读体也在死线之内）', async () => {
+    const neverEnds = new ReadableStream({ start() {} });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(neverEnds, { status: 200, headers: { 'content-type': 'application/json' } })),
+    );
+    const err = await syncFetch('/v1/docs', { token: 't', timeoutMs: 30 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SyncTimeoutError);
+  });
+
+  it('慢但在死线之内的响应照常返回 —— 死线不能误伤正常请求', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => setTimeout(() => resolve(jsonResponse(200, { ok: 1 })), 20))),
+    );
+    await expect(syncFetch('/v1/x', { token: 't', timeoutMs: 500 })).resolves.toEqual({ ok: 1 });
+  });
+
+  it('调用方自己取消的，仍然报「取消」而不是「超时」', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          }),
+      ),
+    );
+    const controller = new AbortController();
+    const pending = syncFetch('/v1/x', { token: 't', timeoutMs: 10_000, signal: controller.signal }).catch(
+      (e: unknown) => e,
+    );
+    controller.abort();
+    const err = await pending;
+    expect(err).not.toBeInstanceOf(SyncTimeoutError);
+    expect((err as Error).name).toBe('AbortError');
+  });
+
+  it('不传 timeoutMs 也有死线：默认 SYNC_TIMEOUT_MS', async () => {
+    vi.useFakeTimers();
+    hangForever();
+    let settled: unknown = 'pending';
+    void syncFetch('/v1/docs', { token: 't' }).catch((e: unknown) => {
+      settled = e;
+    });
+    await vi.advanceTimersByTimeAsync(SYNC_TIMEOUT_MS - 1);
+    expect(settled).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBeInstanceOf(SyncTimeoutError);
+  });
+
+  it('超时之后计时器已清，成功之后也清 —— 不留挂着的定时器', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(200, {})));
+    await syncFetch('/v1/x', { token: 't' });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

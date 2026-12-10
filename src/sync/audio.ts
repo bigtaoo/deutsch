@@ -17,7 +17,7 @@ import { getAllLessons } from '@/db/lessons';
 import { getAllLessonCaches, getAudioBlob } from '@/db/cache';
 import { SYNC_API_BASE, isSyncConfigured } from './config';
 import { getSessionToken } from './session';
-import { SyncApiError, SyncAuthError } from './client';
+import { SYNC_TIMEOUT_MS, SyncApiError, SyncAuthError, fetchWithTimeout } from './client';
 import type { Lesson, LessonCache } from '@/types/models';
 
 export async function sha256Hex(blob: Blob): Promise<string> {
@@ -33,19 +33,44 @@ export function hasServerAudio(lesson: Lesson): boolean {
 /** 服务器说「没开音频存储」（503 audio_off）之后本次会话不再试。 */
 let serverSaidOff = false;
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+/**
+ * 传 / 下一份音频最多等多久：一分钟打底，再按 32 KB/s 给传输时间（10 MB ≈ 6 分钟）。
+ * 不能用 `SYNC_TIMEOUT_MS` 那个 30 秒 —— 移动网络上一整本书的音轨真的会传那么久；
+ * 但也不能不设：一次永远不回来的上传会让 `uploadPendingAudio` 的单飞锁一直占着（§0 变更 95）。
+ */
+export function transferTimeoutMs(bytes: number): number {
+  return 60_000 + Math.ceil(bytes / 32_768) * 1000;
+}
+
+/**
+ * 发一次请求，在死线之内连响应体一起读完（`read`）。
+ * 默认死线 `SYNC_TIMEOUT_MS`，传 / 下音频的那两次按大小放宽。
+ */
+async function request<T>(
+  path: string,
+  init: RequestInit,
+  read: (res: Response) => Promise<T>,
+  timeoutMs: number = SYNC_TIMEOUT_MS,
+): Promise<T> {
   const token = await getSessionToken();
   if (!token) throw new SyncAuthError('没登录同步');
-  const res = await fetch(`${SYNC_API_BASE}${path}`, {
-    ...init,
-    headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
-  });
+  return fetchWithTimeout(
+    `${SYNC_API_BASE}${path}`,
+    { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` } },
+    timeoutMs,
+    async (res) => {
+      check(res);
+      return read(res);
+    },
+  );
+}
+
+function check(res: Response): void {
   if (res.status === 401) throw new SyncAuthError('会话已过期，请重新登录');
   if (res.status === 503) {
     serverSaidOff = true;
     throw new SyncApiError(503, '这台服务器没有开音频存储');
   }
-  return res;
 }
 
 async function failed(res: Response): Promise<never> {
@@ -56,25 +81,38 @@ async function failed(res: Response): Promise<never> {
 /** 传一份（服务器上已经有就不传），返回它的地址。 */
 export async function uploadAudio(blob: Blob): Promise<{ sha256: string; bytes: number }> {
   const sha256 = await sha256Hex(blob);
-  const head = await request(`/v1/audio/${sha256}`, { method: 'HEAD' });
-  if (head.status === 404) {
-    const put = await request(`/v1/audio/${sha256}`, {
-      method: 'PUT',
-      body: blob,
-      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
-    });
-    if (!put.ok) await failed(put);
-  } else if (!head.ok) {
-    await failed(head);
+  const head = await request(`/v1/audio/${sha256}`, { method: 'HEAD' }, async (res) => {
+    if (!res.ok && res.status !== 404) await failed(res);
+    return res.status;
+  });
+  if (head === 404) {
+    await request(
+      `/v1/audio/${sha256}`,
+      {
+        method: 'PUT',
+        body: blob,
+        headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+      },
+      async (res) => {
+        if (!res.ok) await failed(res);
+      },
+      transferTimeoutMs(blob.size),
+    );
   }
   return { sha256, bytes: blob.size };
 }
 
 /** 照 audioRef 下载，逐位校验过才返回 —— 名字就是哈希，对不上就是坏了，宁可报错也不存一份错的。 */
 export async function downloadAudio(ref: { sha256: string; bytes: number }): Promise<Blob> {
-  const res = await request(`/v1/audio/${ref.sha256}`);
-  if (!res.ok) await failed(res);
-  const blob = await res.blob();
+  const blob = await request(
+    `/v1/audio/${ref.sha256}`,
+    {},
+    async (res) => {
+      if (!res.ok) await failed(res);
+      return res.blob();
+    },
+    transferTimeoutMs(ref.bytes),
+  );
   if (blob.size !== ref.bytes || (await sha256Hex(blob)) !== ref.sha256) {
     throw new Error('下载下来的音频和服务器记着的对不上（传输中断了？），再试一次');
   }
@@ -104,15 +142,24 @@ export async function lessonsNeedingUpload(): Promise<Lesson[]> {
   return (await getAllLessons()).filter((l) => needsUpload(l, cached.get(l.id)));
 }
 
-let inFlight: Promise<number> | null = null;
+/**
+ * 正在跑的那一趟。超过 `UPLOAD_STALE_MS` 还没回来就不再让后来的调用等它 ——
+ * 每次请求都有死线，这只防一件事：**万一哪一步又漏了死线**，单飞锁不能变成
+ * 「这个会话里再也不传了」（§0 变更 95，形状照热更的 `IN_FLIGHT_STALE_MS`）。
+ * 上传本身是幂等的（先 HEAD 再 PUT），极端情况下两趟重叠也只是多问一次。
+ */
+let inFlight: { promise: Promise<number>; startedAt: number } | null = null;
+const UPLOAD_STALE_MS = 30 * 60_000;
 
 /**
  * 扫一遍、逐个传（串行：一次只把一课的音频读进内存）。返回这次传成功了几课。
  * 同一时间只跑一趟；没登录、没配同步、服务器没开时什么都不做。
  */
 export function uploadPendingAudio(): Promise<number> {
-  if (inFlight) return inFlight;
-  inFlight = (async () => {
+  const now = Date.now();
+  if (inFlight && now - inFlight.startedAt < UPLOAD_STALE_MS) return inFlight.promise;
+  const entry = { promise: Promise.resolve(0), startedAt: now };
+  entry.promise = (async () => {
     if (!isSyncConfigured() || serverSaidOff || !deps || !(await getSessionToken())) return 0;
     let done = 0;
     for (const lesson of await lessonsNeedingUpload()) {
@@ -130,9 +177,10 @@ export function uploadPendingAudio(): Promise<number> {
     }
     return done;
   })().finally(() => {
-    inFlight = null;
+    if (inFlight === entry) inFlight = null;
   });
-  return inFlight;
+  inFlight = entry;
+  return entry.promise;
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;

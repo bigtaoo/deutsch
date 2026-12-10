@@ -20,6 +20,9 @@ import { getMeta, putMeta } from '@/db/meta';
 import { META_KEYS } from '@/db/schema';
 import { syncFetch, SyncApiError } from './client';
 
+/** 取 / 推一整份文档最多等多久。比 `SYNC_TIMEOUT_MS` 宽：一课的标注层带词级时间戳，能有几百 KB。 */
+const DOC_TIMEOUT_MS = 60_000;
+
 export const VOCAB_DOC_ID = 'vocab';
 export const SETTINGS_DOC_ID = 'settings';
 export const STUDY_DOC_ID = 'study';
@@ -56,7 +59,10 @@ export async function listRemoteDocs(token: string): Promise<RemoteDocMeta[]> {
 /** 远端没有这个文档时返回 null —— 「还没推过」是正常状态，不是错误。 */
 export async function getRemoteDoc<T>(token: string, docId: string): Promise<RemoteDoc<T> | null> {
   try {
-    return await syncFetch<RemoteDoc<T>>(`/v1/docs/${encodeURIComponent(docId)}`, { token });
+    return await syncFetch<RemoteDoc<T>>(`/v1/docs/${encodeURIComponent(docId)}`, {
+      token,
+      timeoutMs: DOC_TIMEOUT_MS,
+    });
   } catch (err) {
     if (err instanceof SyncApiError && err.status === 404) return null;
     throw err;
@@ -72,7 +78,8 @@ export async function putRemoteDoc(
 ): Promise<{ version: number; updatedAt: number }> {
   return syncFetch<{ version: number; updatedAt: number }>(
     `/v1/docs/${encodeURIComponent(docId)}`,
-    { method: 'PUT', token, body: { baseVersion, body } },
+    // 一课带词级时间戳的标注层能有几百 KB，移动网络上给宽一点。
+    { method: 'PUT', token, body: { baseVersion, body }, timeoutMs: DOC_TIMEOUT_MS },
   );
 }
 

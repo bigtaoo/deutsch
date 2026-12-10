@@ -71,6 +71,8 @@ export async function explainWithAi(input: ExplainInput): Promise<string> {
       method: 'POST',
       body: input,
       token,
+      // 服务器那头还要等一次模型回话，比一份文档慢得多。
+      timeoutMs: 90_000,
     });
     // 问到的结果记下来、跨设备同步（变更 49）——下次查同一个词直接显示，不用再问一遍。
     void rememberAiNote(input.word, note).then(() => scheduleAiCacheSync());
