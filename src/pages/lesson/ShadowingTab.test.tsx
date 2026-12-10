@@ -379,14 +379,20 @@ describe('ShadowingTab — 练到第几句留得住（FR-6.11）', () => {
 // （jsdom 的 getBoundingClientRect 恒为 0），那条判据在 e2e/shadowing.spec.ts 里。
 describe('ShadowingTab — 当前句一直在屏幕中间（变更 94 / §12.27）', () => {
   let scrollSpy: ReturnType<typeof vi.fn>;
+  const originalScrollBy = window.scrollBy;
 
   beforeEach(() => {
     scrollSpy = vi.fn();
-    // jsdom 的 scrollBy 只会往控制台喊 not implemented —— 换成间谍，顺带看它被叫了几次。
-    vi.stubGlobal('scrollBy', scrollSpy);
+    // 换成间谍，看它被叫了几次。**只动 scrollBy 自己，不用 `vi.stubGlobal` + `unstubAllGlobals`**：
+    // 后者会把文件顶部手工给的 localStorage 一起撤掉，退回 jsdom 自带的那个 —— Node 22 上它真能存，
+    // 上一条用例练到的位置就留给了下一条，「开始跟读」变成「继续跟读」。本机 Node 26 上它存不住，
+    // 所以只在 CI 上红（变更 96）。
+    window.scrollBy = scrollSpy as unknown as typeof window.scrollBy;
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    window.scrollBy = originalScrollBy;
+  });
 
   /** rAF 里那一次测量：等它跑完。 */
   async function nextFrame() {

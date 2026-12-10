@@ -18,7 +18,7 @@ import { useLessonStore } from '@/state/useLessonStore';
 import { useSettingsStore } from '@/state/useSettingsStore';
 import { PLAYBACK_RATES, RateSwitch } from '@/components/AudioBar';
 import { Banner, Button, Card, Disclosure, EmptyState, Hint, field } from '@/components/ui';
-import { centerIfNeeded } from '@/components/keepCentered';
+import { keepCentered } from '@/components/keepCentered';
 import { useBottomInset } from '@/components/bottomLayer';
 import type { Lesson, LessonCache } from '@/types/models';
 
@@ -185,8 +185,15 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
   useEffect(() => {
     if (!running) return;
     // 等这一帧画完再量 —— 卡片的高度跟着句子长短变，换句那一刻量的是上一句的尺寸。
-    const id = requestAnimationFrame(() => centerIfNeeded(cardRef.current));
-    return () => cancelAnimationFrame(id);
+    // 滚完之后还要再看一眼：平滑滚动会被掐断在半路（变更 96），keepCentered 负责补。
+    let cancel = () => {};
+    const id = requestAnimationFrame(() => {
+      cancel = keepCentered(() => cardRef.current);
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      cancel();
+    };
     // bottomInset 也算：跟读到一半底部浮层变高（对齐失败的横幅、对齐条展开），
     // 可视区矮了一截，同一句也得重新放回中间（变更 96）。
   }, [running, currentSentenceIndex, bottomInset]);

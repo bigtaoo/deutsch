@@ -62,7 +62,7 @@ export function centeringDelta(box: Box, viewport: number, bottomInset = 0): num
 }
 
 /** 偏了就滚到中间。jsdom 和老 WebView 里不一定有 scrollBy，所以每一步都要兜住。 */
-export function centerIfNeeded(el: HTMLElement | null): boolean {
+export function centerIfNeeded(el: HTMLElement | null, instant = false): boolean {
   if (!el || typeof el.getBoundingClientRect !== 'function') return false;
   if (typeof window === 'undefined' || typeof window.scrollBy !== 'function') return false;
   const rect = el.getBoundingClientRect();
@@ -74,7 +74,66 @@ export function centerIfNeeded(el: HTMLElement | null): boolean {
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.scrollBy({
     top: Math.round(centeringDelta(box, window.innerHeight, inset)),
-    behavior: reduced ? 'auto' : 'smooth',
+    behavior: reduced || instant ? 'auto' : 'smooth',
   });
   return true;
+}
+
+/** 停稳之后最多再补几次（含第一次）。最后一次用瞬时滚，不再赌平滑动画。 */
+const MAX_ATTEMPTS = 3;
+/** 多久看一次位置；连着两次没动就算停稳。 */
+const SETTLE_POLL_MS = 120;
+/** 一次滚动最多等这么久 —— 慢机器上平滑动画也该走完了。 */
+const SETTLE_MAX_MS = 1500;
+
+/**
+ * 居中，**并且滚完之后再看一眼**（变更 96）：没到位就再补一次，最多 {@link MAX_ATTEMPTS} 次。
+ *
+ * 只发一次平滑滚动是不够的：前一次平滑滚动还在走、下一次又发出去的时候，Chromium 在慢机器上
+ * 会让两次一起作废，停在半路（CI 上就是从 14px 那儿不动了，句子偏 150px）；手机上一次轻触、
+ * 一次布局变化也一样能把动画掐断。判据本来就是「偏了才滚」，那就在停稳之后用同一个判据再问一次。
+ *
+ * 人一动手（滚轮、触摸、按下指针）就放手 —— 他在自己翻，别跟他抢。
+ *
+ * @returns 取消函数：effect 清理时调用（换句、停止、卸载），不留尾巴。
+ */
+export function keepCentered(getEl: () => HTMLElement | null): () => void {
+  if (typeof window === 'undefined') return () => {};
+  let attempts = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  const userEvents = ['wheel', 'touchstart', 'pointerdown'] as const;
+
+  const stop = () => {
+    if (done) return;
+    done = true;
+    if (timer !== undefined) clearTimeout(timer);
+    for (const e of userEvents) window.removeEventListener(e, stop, true);
+  };
+
+  const attempt = () => {
+    attempts += 1;
+    if (!centerIfNeeded(getEl(), attempts >= MAX_ATTEMPTS) || attempts >= MAX_ATTEMPTS) {
+      stop();
+      return;
+    }
+    // 等它停稳：连着两次量到同一个 scrollY，或者等满上限。
+    let last = window.scrollY;
+    let waited = 0;
+    const poll = () => {
+      waited += SETTLE_POLL_MS;
+      const y = window.scrollY;
+      if (y !== last && waited < SETTLE_MAX_MS) {
+        last = y;
+        timer = setTimeout(poll, SETTLE_POLL_MS);
+        return;
+      }
+      attempt();
+    };
+    timer = setTimeout(poll, SETTLE_POLL_MS);
+  };
+
+  for (const e of userEvents) window.addEventListener(e, stop, { capture: true, passive: true });
+  attempt();
+  return stop;
 }
