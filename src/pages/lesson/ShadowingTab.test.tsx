@@ -8,9 +8,11 @@
 //   2. **原句不在响的时候，一个词都不许亮**。静默间隔是该自己开口的那几秒，
 //      屏幕上留着一个亮着的词就是在撒谎（时间戳停在上一句末尾，它指的根本不是现在）。
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { useState } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { ShadowingTab } from './ShadowingTab';
+import { useBottomLayer } from '@/components/bottomLayer';
 import { useLessonStore } from '@/state/useLessonStore';
 import { audioPlayer } from '@/audio/player';
 import { useSettingsStore } from '@/state/useSettingsStore';
@@ -380,13 +382,11 @@ describe('ShadowingTab — 当前句一直在屏幕中间（变更 94 / §12.27�
 
   beforeEach(() => {
     scrollSpy = vi.fn();
-    // jsdom 根本没有 scrollIntoView —— 不补上去的话 centerIfNeeded 会一路安静返回。
-    Object.defineProperty(Element.prototype, 'scrollIntoView', {
-      value: scrollSpy,
-      configurable: true,
-      writable: true,
-    });
+    // jsdom 的 scrollBy 只会往控制台喊 not implemented —— 换成间谍，顺带看它被叫了几次。
+    vi.stubGlobal('scrollBy', scrollSpy);
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   /** rAF 里那一次测量：等它跑完。 */
   async function nextFrame() {
@@ -398,7 +398,7 @@ describe('ShadowingTab — 当前句一直在屏幕中间（变更 94 / §12.27�
   it('开始跟读就把当前句拉到中间', async () => {
     await startShadowing();
     await nextFrame();
-    expect(scrollSpy).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }));
+    expect(scrollSpy).toHaveBeenCalledWith(expect.objectContaining({ top: expect.any(Number) }));
   });
 
   it('换一句再拉一次 —— 手机上下一句本来就落在屏幕外', async () => {
@@ -418,6 +418,34 @@ describe('ShadowingTab — 当前句一直在屏幕中间（变更 94 / §12.27�
     await act(async () => {});
     await nextFrame();
     expect(scrollSpy).not.toHaveBeenCalled();
+  });
+
+  // 变更 96：跟读到一半底部冒出一层（对齐失败的横幅、对齐条展开），可视区矮了一截 ——
+  // 句子没换，但也得重新放回中间。CI 上那条 E2E 固定偏 145px 就是这个处境。
+  it('句子没换、但底部浮层变高了：再拉一次', async () => {
+    const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return Number(this.dataset.fakeH ?? 0);
+      },
+    });
+    try {
+      await startShadowing();
+      await nextFrame();
+      scrollSpy.mockClear();
+
+      function FakeBanner() {
+        const [el, setEl] = useState<HTMLElement | null>(null);
+        useBottomLayer('align', el);
+        return <div ref={setEl} data-fake-h="95" />;
+      }
+      render(<FakeBanner />);
+      await nextFrame();
+      expect(scrollSpy).toHaveBeenCalled();
+    } finally {
+      if (offsetHeight) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
+    }
   });
 });
 

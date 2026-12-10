@@ -5,7 +5,7 @@
 // 拆出 `needsCentering` 的意义正在这儿 —— 偏多少算偏，是可以脱开 DOM 验的。
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bottomInsetPx, centerIfNeeded, needsCentering } from './keepCentered';
+import { bottomInsetPx, centerIfNeeded, centeringDelta, needsCentering } from './keepCentered';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -57,30 +57,77 @@ describe('bottomInsetPx', () => {
   });
 });
 
+describe('centeringDelta', () => {
+  const VH = 800;
+
+  it('按扣掉底部浮层的可视区居中，不是按整个视口（变更 96）', () => {
+    // 浮层 200 → 可视 600、正中 300。卡片中心在 400 → 要往下滚 100。
+    expect(centeringDelta({ top: 350, height: 100 }, VH, 200)).toBe(100);
+    // 不扣浮层的话会以为正好（scrollIntoView 的算法）—— 这正是 CI 偏 145px 的成因。
+    expect(centeringDelta({ top: 350, height: 100 }, VH, 0)).toBe(0);
+  });
+
+  it('被顶出上方：往上滚（负数）', () => {
+    expect(centeringDelta({ top: -500, height: 100 }, VH)).toBe(-850);
+  });
+
+  it('长句只把开头放到上沿附近 —— 落点要满足 needsCentering，不然下一帧又要滚', () => {
+    const box = { top: 500, height: 900 };
+    const delta = centeringDelta(box, VH);
+    expect(needsCentering({ top: box.top - delta, height: box.height }, VH)).toBe(false);
+  });
+
+  it('滚完之后 needsCentering 说「不用再滚」—— 不会来回抖', () => {
+    for (const [top, inset] of [
+      [-300, 0],
+      [600, 95],
+      [221, 95],
+    ] as const) {
+      const box = { top, height: 231 };
+      const delta = centeringDelta(box, 480, inset);
+      expect(needsCentering({ top: top - delta, height: 231 }, 480, inset)).toBe(false);
+    }
+  });
+});
+
 describe('centerIfNeeded', () => {
-  function el(rect: { top: number; height: number }, spy?: () => void) {
+  function el(rect: { top: number; height: number }) {
     return {
       getBoundingClientRect: () => ({ top: rect.top, height: rect.height }),
-      scrollIntoView: spy,
     } as unknown as HTMLElement;
   }
 
-  it('没有元素、或这个环境没有 scrollIntoView：安静地什么都不做', () => {
+  afterEach(() => document.documentElement.style.removeProperty('--bottom-inset'));
+
+  it('没有元素、或这个环境没有 scrollBy：安静地什么都不做', () => {
     expect(centerIfNeeded(null)).toBe(false);
+    vi.stubGlobal('scrollBy', undefined);
     expect(centerIfNeeded(el({ top: -500, height: 100 }))).toBe(false);
   });
 
   it('偏了就滚到中间', () => {
     vi.stubGlobal('innerHeight', 800);
     const spy = vi.fn();
-    expect(centerIfNeeded(el({ top: -500, height: 100 }, spy))).toBe(true);
-    expect(spy).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    vi.stubGlobal('scrollBy', spy);
+    expect(centerIfNeeded(el({ top: -500, height: 100 }))).toBe(true);
+    expect(spy).toHaveBeenCalledWith({ top: -850, behavior: 'smooth' });
+  });
+
+  it('滚的量扣掉了底部浮层', () => {
+    vi.stubGlobal('innerHeight', 480);
+    document.documentElement.style.setProperty('--bottom-inset', '95px');
+    const spy = vi.fn();
+    vi.stubGlobal('scrollBy', spy);
+    // 卡片中心 337，可视区 385 的正中 192.5 → 往下 145（正是 CI 上偏的那 145px）。
+    expect(centerIfNeeded(el({ top: 221.5, height: 231 }))).toBe(true);
+    expect(spy).toHaveBeenCalledWith({ top: 145, behavior: 'smooth' });
   });
 
   it('正好就不滚 —— 人可能正自己翻着看', () => {
     vi.stubGlobal('innerHeight', 800);
     const spy = vi.fn();
-    expect(centerIfNeeded(el({ top: 350, height: 100 }, spy))).toBe(false);
+    vi.stubGlobal('scrollBy', spy);
+    expect(centerIfNeeded(el({ top: 350, height: 100 }))).toBe(false);
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -88,7 +135,8 @@ describe('centerIfNeeded', () => {
     vi.stubGlobal('innerHeight', 800);
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const spy = vi.fn();
-    centerIfNeeded(el({ top: -500, height: 100 }, spy));
-    expect(spy).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' });
+    vi.stubGlobal('scrollBy', spy);
+    centerIfNeeded(el({ top: -500, height: 100 }));
+    expect(spy).toHaveBeenCalledWith({ top: -850, behavior: 'auto' });
   });
 });

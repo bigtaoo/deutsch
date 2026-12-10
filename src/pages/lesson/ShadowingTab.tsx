@@ -19,6 +19,7 @@ import { useSettingsStore } from '@/state/useSettingsStore';
 import { PLAYBACK_RATES, RateSwitch } from '@/components/AudioBar';
 import { Banner, Button, Card, Disclosure, EmptyState, Hint, field } from '@/components/ui';
 import { centerIfNeeded } from '@/components/keepCentered';
+import { useBottomInset } from '@/components/bottomLayer';
 import type { Lesson, LessonCache } from '@/types/models';
 
 export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | undefined }) {
@@ -180,12 +181,15 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
   // 那会儿把他拽回来只会碍事。判据在 keepCentered.ts 里：偏了才滚，正好就不动。
   const cardRef = useRef<HTMLDivElement>(null);
   const running = state.phase !== 'idle';
+  const bottomInset = useBottomInset();
   useEffect(() => {
     if (!running) return;
     // 等这一帧画完再量 —— 卡片的高度跟着句子长短变，换句那一刻量的是上一句的尺寸。
     const id = requestAnimationFrame(() => centerIfNeeded(cardRef.current));
     return () => cancelAnimationFrame(id);
-  }, [running, currentSentenceIndex]);
+    // bottomInset 也算：跟读到一半底部浮层变高（对齐失败的横幅、对齐条展开），
+    // 可视区矮了一截，同一句也得重新放回中间（变更 96）。
+  }, [running, currentSentenceIndex, bottomInset]);
 
   // 折叠块的摘要：不展开也看得见现在是什么设置。
   const settingsSummary = [

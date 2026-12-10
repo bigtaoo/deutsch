@@ -28,6 +28,10 @@ const listeners = new Set<() => void>();
 /** 供 useSyncExternalStore 用的快照：只需要「音频条在不在」这一位。 */
 let hasAudio = false;
 
+/** 底部总共占了多高 —— 跟读居中要在它变了的时候重新量一次（变更 96）。 */
+let inset = 0;
+const insetListeners = new Set<() => void>();
+
 function publish(): void {
   const base = Math.max(heights.get('tabbar') ?? 0, heights.get('audio') ?? 0);
   const total = base + (heights.get('align') ?? 0);
@@ -35,6 +39,10 @@ function publish(): void {
     const root = document.documentElement.style;
     root.setProperty('--base-bar-h', `${base}px`);
     root.setProperty('--bottom-inset', `${total}px`);
+  }
+  if (total !== inset) {
+    inset = total;
+    for (const listener of insetListeners) listener();
   }
   // 按**在不在场**判断，不按高度：jsdom 里 offsetHeight 恒为 0，按高度判断会让
   // 测试环境永远认为没有音频条。
@@ -108,5 +116,25 @@ export function useHasAudioBar(): boolean {
     subscribe,
     () => hasAudio,
     () => false,
+  );
+}
+
+function subscribeInset(listener: () => void): () => void {
+  insetListeners.add(listener);
+  return () => insetListeners.delete(listener);
+}
+
+/**
+ * 底部浮层现在的总高度（与 `--bottom-inset` 同一个数）。
+ *
+ * 跟读居中（§12.27）用它当 effect 的依赖：跟读进行到一半，底部冒出一条对齐失败的横幅
+ * 或者对齐条展开，可视区就矮了一截 —— 卡片原地不动就会落到浮层后面去（变更 96）。
+ * 只在高度**真的变了**时通知，播放条每秒的重渲染不会让订阅方跟着重渲染。
+ */
+export function useBottomInset(): number {
+  return useSyncExternalStore(
+    subscribeInset,
+    () => inset,
+    () => 0,
   );
 }

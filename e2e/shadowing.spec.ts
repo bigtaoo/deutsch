@@ -233,6 +233,11 @@ test('手机上换句之后当前句自己回到屏幕中间，不用人去滚�
   // 小屏 + 真布局 —— 这条只有真浏览器验得到：jsdom 里 getBoundingClientRect 恒为 0，
   // 「滚完落在哪儿」在单测里根本没有答案。
   await page.setViewportSize({ width: 390, height: 480 });
+  // 掐掉对齐权重，让「自动对齐失败」那条横幅**一定**挂在底部（变更 96）。
+  // 这正是 CI 上连红两次的处境：CI 没有 public/models（.gitignore 掉了），横幅必出；
+  // 本机有权重，横幅不出，于是本机 30 遍全绿而 CI 固定偏 145px。底部浮层一高，
+  // 「按整个视口居中」和「按扣掉浮层的可视区居中」就分开了 —— 这条用例要守的正是后者。
+  await page.route('**/models/**', (r) => r.abort());
   await seedShadowingLesson(page);
 
   /** 卡片中心离「可视区（扣掉底部浮层）正中」差多少像素。 */
@@ -247,6 +252,15 @@ test('手机上换句之后当前句自己回到屏幕中间，不用人去滚�
     });
 
   await page.getByRole('button', { name: '开始跟读' }).click();
+  // 前置条件：横幅真的在、底部真的被占掉了一截 —— 不然这条用例在本机上又是空的。
+  await expect(page.getByText('自动对齐失败').first()).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottom-inset')),
+      ),
+    )
+    .toBeGreaterThan(60);
 
   // 滚到顶 —— 正是他说的那个处境：这一屏上半截全是标题和按钮，句子被挤到下面去了。
   // 开练那一下本身会滚一次（平滑），所以这里**轮询到真的偏出去了**再往下走：

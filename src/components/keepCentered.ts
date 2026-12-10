@@ -45,17 +45,36 @@ export function bottomInsetPx(): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** 偏了就滚到中间。jsdom 和老 WebView 里没有 scrollIntoView，所以每一步都要兜住。 */
+/**
+ * 要滚多少像素（正数往下）才把这块放到可视区正中 —— 可视区同样扣掉底部浮层。
+ *
+ * **不用 `scrollIntoView({ block: 'center' })`**（变更 96）：它按**整个视口**居中，
+ * 不知道底部还压着一层浮层。浮层一高（对齐失败的横幅、展开的对齐条，手机上 95px 是常态），
+ * 卡片就落在「真正可看的那一段」偏下；偏的量又正好卡在容差附近，判据说「不用再滚」，
+ * 于是一直停在那里。CI 上这条 E2E 连红两次、固定偏 145px，就是它。
+ *
+ * 长句（比可视区还高）不居中，把开头放在离上沿一小段的地方 —— 跟 needsCentering 的判据一致。
+ */
+export function centeringDelta(box: Box, viewport: number, bottomInset = 0): number {
+  const usable = viewport - bottomInset;
+  if (box.height >= usable) return box.top - usable * 0.05;
+  return box.top + box.height / 2 - usable / 2;
+}
+
+/** 偏了就滚到中间。jsdom 和老 WebView 里不一定有 scrollBy，所以每一步都要兜住。 */
 export function centerIfNeeded(el: HTMLElement | null): boolean {
   if (!el || typeof el.getBoundingClientRect !== 'function') return false;
-  if (typeof el.scrollIntoView !== 'function') return false;
+  if (typeof window === 'undefined' || typeof window.scrollBy !== 'function') return false;
   const rect = el.getBoundingClientRect();
-  if (!needsCentering({ top: rect.top, height: rect.height }, window.innerHeight, bottomInsetPx())) {
-    return false;
-  }
+  const box = { top: rect.top, height: rect.height };
+  const inset = bottomInsetPx();
+  if (!needsCentering(box, window.innerHeight, inset)) return false;
   // 跟得上就平滑，用户说了「别动」就瞬时 —— 读句子的节奏里，一次 300ms 的滑动是看得见的。
   const reduced =
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  el.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+  window.scrollBy({
+    top: Math.round(centeringDelta(box, window.innerHeight, inset)),
+    behavior: reduced ? 'auto' : 'smooth',
+  });
   return true;
 }
