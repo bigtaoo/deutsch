@@ -20,7 +20,7 @@
 
 import { uploadPendingAudio } from './audio';
 import { getMeta, getSettings, putMeta, putSettings } from '@/db/meta';
-import { getAllLessons, getLesson, putLesson } from '@/db/lessons';
+import { getAllLessonIds, getAllLessons, getLesson, putLesson } from '@/db/lessons';
 import { getAllVocabEntries, putVocabEntry } from '@/db/vocab';
 import { META_KEYS } from '@/db/schema';
 import { debounceByKey } from '@/lib/debounce';
@@ -513,6 +513,7 @@ function describeError(err: unknown): string {
 export async function syncNow(options: { force?: boolean } = {}): Promise<void> {
   const pushPhase = (async () => {
     await repairUnpushed();
+    await markNeverPushedLessons();
     await drainSyncQueue();
   })();
   // 超过上限之后它才失败的话，没人在等它了 —— 记一笔，别变成未处理的拒绝。
@@ -565,6 +566,29 @@ async function repairUnpushed(): Promise<void> {
   if (!(await getSessionToken())) return;
   for (const lesson of await getAllLessons()) await markPending('lesson', lesson.id);
   await putMeta(META_KEYS.syncRepairedAt, Date.now());
+}
+
+/**
+ * 每次同步都扫一遍：本地有、但从没跟服务器对上过版本号的课，标脏补推（§0 变更 97）。
+ *
+ * 真实症状：「网页上有 Auf dem Bock，手机上怎么都同步不到」。服务器上根本没有这一课 ——
+ * 2026-12-02 上午桌面的会话正好过期（09-03 那次登录的 90 天到了），那时候加的课
+ * 按设计不标脏、不排队（未登录不攒一个永远推不出去的队列）；下午重新登录之后，
+ * **没有任何一条路会再想起它**：拉取只看远端有的文档，一次性修复早在 9 月就跑过了，
+ * 而这一课之后再没改过，去抖那条也不会再触发。
+ *
+ * 判据为什么是「版本号表里没有它」：推成功、拉到过都会记版本号；被别的设备删掉的课
+ * 本机仍记着旧版本号（拉取不删本地），所以不会被这里复活。代价只是一次 meta 读 +
+ * 一次只取 key 的 IndexedDB 读 —— 回前台就跑，所以不读整课。
+ *
+ * 没登录时不做 —— 与 markDirty 同一条理由；登录之后的第一次 syncNow 会把那段时间加的课一起补上。
+ */
+async function markNeverPushedLessons(): Promise<void> {
+  if (!(await getSessionToken())) return;
+  const known = (await getMeta<Record<string, number>>(META_KEYS.syncVersions)) ?? {};
+  for (const id of await getAllLessonIds()) {
+    if (known[lessonDocId(id)] == null) await markPending('lesson', id);
+  }
 }
 
 /**

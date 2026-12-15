@@ -400,6 +400,64 @@ describe('一次性修复（§0 变更 43：把变更之前丢掉的那些补推
   });
 });
 
+// §0 变更 97：「网页上有 Auf dem Bock，手机上怎么都同步不到」—— 会话过期那段时间加的课，
+// 重新登录之后没有任何一条路会再想起它。
+describe('从没推上去过的课，登录之后自己补推（§0 变更 97）', () => {
+  const lessonPuts = (fetchMock: ReturnType<typeof vi.fn>) =>
+    (fetchMock.mock.calls as unknown as [string, RequestInit | undefined][])
+      .filter(([url, init]) => init?.method === 'PUT' && url.includes('lesson%3A'))
+      .map(([url]) => decodeURIComponent(url));
+
+  function okFetch() {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'PUT' ? jsonResponse(200, { version: 1, updatedAt: 1 }) : jsonResponse(200, { docs: [] }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  beforeEach(async () => {
+    const { putMeta } = await import('@/db/meta');
+    const { META_KEYS } = await import('@/db/schema');
+    await putMeta(META_KEYS.syncRepairedAt, 1); // 9 月那次一次性修复早就跑过了
+  });
+
+  it('会话过期时加的课：当时不排队，重新登录后的第一次同步把它推上去 —— 这一条在变更之前会红', async () => {
+    getSessionToken.mockResolvedValue(undefined);
+    await putLesson(lesson({ id: 'bock', updatedAt: 5 }));
+    scheduleLessonSync('bock');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    cancelScheduledSyncs(); // 页面在 30 秒内被关掉
+    expect(await getQueue()).toHaveLength(0);
+
+    getSessionToken.mockResolvedValue('tok'); // 下午重新登录
+    const fetchMock = okFetch();
+    await syncNow({ force: true });
+
+    expect(lessonPuts(fetchMock)).toEqual([expect.stringContaining('lesson:bock')]);
+    expect(await getKnownVersion('lesson:bock')).toBe(1);
+    expect(await getQueue()).toHaveLength(0);
+  });
+
+  it('跟服务器对上过版本号的课不碰 —— 包括别的设备删掉、本机还留着旧版本号的那种（不能复活）', async () => {
+    const { rememberVersion } = await import('./docs');
+    await putLesson(lesson({ id: 'synced' }));
+    await rememberVersion('lesson:synced', 3);
+    const fetchMock = okFetch();
+
+    await syncNow({ force: true });
+
+    expect(lessonPuts(fetchMock)).toEqual([]);
+  });
+
+  it('没登录时什么都不标 —— 待推送数不会无意义地涨', async () => {
+    getSessionToken.mockResolvedValue(undefined);
+    await putLesson(lesson({ id: 'bock' }));
+    await syncNow({ force: true });
+    expect(await getQueue()).toHaveLength(0);
+  });
+});
+
 describe('syncNow 与音频上传（变更 69）', () => {
   it('推完拉完顺带扫一遍待传音频，而且不等它 —— 一本书上百 MB，不能拖住启动', async () => {
     uploadPendingAudio.mockReturnValueOnce(new Promise(() => {})); // 永远传不完
