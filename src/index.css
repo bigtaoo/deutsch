@@ -230,6 +230,34 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 导航图标的半透明那一层（§12.29，图标在 components/navIcons.tsx）。平时只是一点底色，
+   让线稿看起来「是实的」；选中时加深 —— 一份图标两种状态，深浅主题都不用第二份。 */
+.icon-duo {
+  opacity: 0.14;
+}
+[aria-current='page'] .icon-duo {
+  opacity: 0.3;
+}
+/* 跟读那颗麦克风外面的第二道声波：一实一虚，才像声音在往外散。 */
+.icon-faint {
+  opacity: 0.55;
+}
+/* 单词图标里前面那张卡的底：盖住后面那张卡的线。两条导航的底色都是 raised。 */
+.icon-card {
+  fill: var(--color-raised);
+}
+
+/* 导航只在键盘聚焦时画框。鼠标点完之后那圈框会一直挂在刚点的那项上，像是卡住了。 */
+.app-nav a:focus-visible,
+nav a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.app-nav a:focus:not(:focus-visible),
+nav a:focus:not(:focus-visible) {
+  outline: none;
+}
+
 /* 行内代码：设置页里有一串服务器地址和几个环境变量名。默认的 <code> 只换个字体，
    在 15px 正文里几乎看不出来是「一段要照抄的字面量」。 */
 code {

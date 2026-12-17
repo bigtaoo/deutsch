@@ -25,6 +25,7 @@ import { useBottomLayer } from './bottomLayer';
 import { SyncChip } from './SyncChip';
 import { LessonMenu } from './LessonMenu';
 import { LessonPicker } from './LessonPicker';
+import { CardsIcon, GearIcon, HeadphonesIcon, MicIcon } from './navIcons';
 
 type ActivityKey = 'listen' | 'shadowing' | 'vocab';
 
@@ -115,25 +116,27 @@ export function TopBar({ route }: { route: Route }) {
       <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 pb-2">
         {/* 桌面：三个活动直接排在顶部。手机：交给底部标签栏。专注时桌面上也收起。 */}
         {!focus && (
-          <nav className="hidden items-center gap-1 sm:flex">
+          // 一条圆角轨道里的分段控件（§12.29）：选中的那段浮起来成白片，图标转成强调色。
+          // 不用实心强调色块 —— 顶栏里一整块深蓝太重，跟课名抢眼。
+          <nav className="hidden items-center gap-0.5 rounded-full bg-sunken p-1 sm:flex">
             {ACTIVITIES.map((item) => {
               const active = isActive(item.key, route);
+              const Icon = item.icon;
               return (
                 <a
                   key={item.key}
                   href={href(activityRoute(item.key, currentId))}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex min-h-11 items-center rounded-ctl px-3 text-ui ${
-                    active ? 'bg-accent text-accent-ink' : 'text-muted hover:bg-sunken hover:text-ink'
+                  className={`flex min-h-9 items-center gap-1.5 rounded-full px-3 text-ui transition-colors ${
+                    active
+                      ? 'bg-raised font-semibold text-ink shadow-sm ring-1 ring-line'
+                      : 'text-muted hover:bg-raised/60 hover:text-ink'
                   }`}
                 >
+                  <Icon className={`size-5 ${active ? 'text-accent' : ''}`} />
                   {item.label}
                   {item.key === 'vocab' && dueCount > 0 && (
-                    <span
-                      className={`tnum ml-1.5 rounded-full px-1.5 text-note ${
-                        active ? 'bg-accent-ink/20' : 'bg-accent text-accent-ink'
-                      }`}
-                    >
+                    <span className="tnum min-w-5 rounded-full bg-accent px-1.5 text-center text-note leading-5 font-semibold text-accent-ink">
                       {dueCount > 99 ? '99+' : dueCount}
                     </span>
                   )}
@@ -233,15 +236,24 @@ export function BottomTabs({ route }: { route: Route }) {
               key={item.key}
               href={href(activityRoute(item.key, currentId))}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 ${
-                active ? 'text-accent' : 'text-muted'
+              className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 pt-1.5 pb-1 ${
+                active ? 'font-semibold text-accent' : 'text-muted'
               }`}
             >
-              <Icon className="size-6" />
+              {/* 选中的那一项，图标坐进一颗浅色胶囊里（§12.29）。只变颜色的话，
+                  三个灰蓝小图标在手机上要眯着眼才分得出哪个亮着。 */}
+              <span
+                className={`flex h-8 w-15 items-center justify-center rounded-full transition-colors ${
+                  active ? 'bg-accent-soft' : ''
+                }`}
+              >
+                <Icon className="size-6" />
+              </span>
               <span className="text-note leading-none">{item.label}</span>
-              {/* 今天还剩几个只贴在「单词」上。它是这个应用每天唯一的待办。 */}
+              {/* 今天还剩几个只贴在「单词」上。它是这个应用每天唯一的待办。
+                  DOM 里排在文字后面（读屏读「单词 12」），位置用绝对定位挂到胶囊右上角。 */}
               {item.key === 'vocab' && dueCount > 0 && (
-                <span className="absolute top-1.5 right-[calc(50%-1.5rem)] min-w-4 rounded-full bg-accent px-1 text-center text-[0.625rem] leading-4 text-accent-ink">
+                <span className="tnum absolute top-0.5 left-[calc(50%+0.625rem)] min-w-4 rounded-full bg-accent px-1 text-center text-[0.625rem] leading-4 font-semibold text-accent-ink ring-2 ring-raised">
                   {dueCount > 99 ? '99+' : dueCount}
                 </span>
               )}
@@ -262,49 +274,4 @@ export function shouldShowBottomTabs(route: Route, focusing = false): boolean {
   if (route.name === 'drill' || route.name === 'import' || route.name === 'import-book') return false;
   if (route.name === 'lesson') return route.tab === 'listen' || route.tab === 'shadowing';
   return true;
-}
-
-/* ── 图标 ──
-   纯手写路径，不引图标库：一共四个，而 stroke 宽度和圆角要跟这套令牌对齐。
-   全部 24×24、`currentColor`、只用 stroke —— 于是深色模式下不需要第二份。 */
-
-function HeadphonesIcon({ className }: { className: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className} aria-hidden>
-      <path d="M4 14v-2a8 8 0 0 1 16 0v2" strokeLinecap="round" />
-      <rect x="2.5" y="13.5" width="4" height="7" rx="2" />
-      <rect x="17.5" y="13.5" width="4" height="7" rx="2" />
-    </svg>
-  );
-}
-
-function CardsIcon({ className }: { className: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className} aria-hidden>
-      <rect x="6.5" y="7.5" width="15" height="12" rx="2.5" />
-      <path d="M17 4.5H5A2.5 2.5 0 0 0 2.5 7v9" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function MicIcon({ className }: { className: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className} aria-hidden>
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function GearIcon({ className }: { className: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className} aria-hidden>
-      <circle cx="12" cy="12" r="3" />
-      <path
-        d="M12 2.75v2.5M12 18.75v2.5M21.25 12h-2.5M5.25 12h-2.5M18.54 5.46l-1.77 1.77M7.23 16.77l-1.77 1.77M18.54 18.54l-1.77-1.77M7.23 7.23 5.46 5.46"
-        strokeLinecap="round"
-      />
-      <circle cx="12" cy="12" r="6.25" />
-    </svg>
-  );
 }

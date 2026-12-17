@@ -118,6 +118,37 @@ describe('底部标签栏', () => {
   });
 });
 
+describe('标签的样子（§12.29）', () => {
+  it('两条导航上每个活动都带自己的图标，而且图标有那层半透明的底', () => {
+    act(() => setCurrentLessonId('a'));
+    const { unmount } = render(<BottomTabs route={{ name: 'vocab' }} />);
+    const bottom = screen.getAllByRole('link').map((a) => a.querySelector('svg')?.innerHTML);
+    for (const html of bottom) expect(html).toContain('icon-duo');
+    expect(new Set(bottom).size).toBe(3);
+    unmount();
+
+    render(<TopBar route={{ name: 'vocab' }} />);
+    const nav = screen.getAllByRole('navigation')[0]!;
+    const top = within(nav).getAllByRole('link').map((a) => a.querySelector('svg')?.innerHTML);
+    expect(top).toEqual(bottom);
+  });
+
+  it('桌面上选中的那项是浮起来的白片，不是一整块强调色', () => {
+    render(<TopBar route={{ name: 'vocab' }} />);
+    const nav = screen.getAllByRole('navigation')[0]!;
+    const active = within(nav).getByRole('link', { name: /单词/ });
+    expect(active).toHaveAttribute('aria-current', 'page');
+    expect(active.className).toContain('bg-raised');
+    expect(active.className).not.toMatch(/(^|\s)bg-accent(\s|$)/);
+  });
+
+  it('手机上的角标排在文字后面：读屏读到的是「单词 12」', () => {
+    remaining = 12;
+    render(<BottomTabs route={{ name: 'vocab' }} />);
+    expect(screen.getByRole('link', { name: /单词/ }).textContent).toBe('单词12');
+  });
+});
+
 /** 带「‹」的那条返回（‹ 是 aria-hidden，按可及名字找会跟齿轮的「设置」撞上）。 */
 function backLink(): HTMLElement {
   const links = screen.getAllByRole('link').filter((a) => a.textContent?.startsWith('‹'));
