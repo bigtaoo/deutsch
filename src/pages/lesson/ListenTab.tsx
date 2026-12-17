@@ -33,7 +33,7 @@ import { AudioBar } from '@/components/AudioBar';
 import { LessonNotes } from './LessonNotes';
 import { useLoopPlayback } from './loop';
 import { followScrollTarget, pageLiftTarget } from './followScroll';
-import { Button, Hint } from '@/components/ui';
+import { Hint, Segmented, Toggle } from '@/components/ui';
 import { useSettingsStore } from '@/state/useSettingsStore';
 import { useLessonStore } from '@/state/useLessonStore';
 import type { Lesson, LessonCache } from '@/types/models';
@@ -217,31 +217,26 @@ export function ListenTab({ lesson }: { lesson: Lesson; cache: LessonCache | und
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         {/* 盲听 | 看文本（§12.28）。一个分段开关而不是一个「展开」键：两档是平级的两种听法，
-            而且当前在哪一档要一眼看得出来。 */}
-        <div role="group" aria-label="听法" className="flex shrink-0 overflow-hidden rounded-ctl border border-line-strong">
-          {([false, true] as const).map((v) => (
-            <button
-              key={String(v)}
-              type="button"
-              aria-pressed={expanded === v}
-              onClick={() => {
-                if (expanded === v) return;
-                restart();
-                setExpanded(v);
-              }}
-              className={`min-h-11 px-3 text-ui ${expanded === v ? 'bg-accent text-accent-ink' : 'text-muted hover:bg-sunken'}`}
-            >
-              {v ? '看文本' : '盲听'}
-            </button>
-          ))}
-        </div>
+            而且当前在哪一档要一眼看得出来。§12.30：跟导航同一种分段控件（浅槽 + 浮起的白块）。 */}
+        <Segmented<boolean>
+          label="听法"
+          value={expanded}
+          options={[
+            { value: false, label: '盲听' },
+            { value: true, label: '看文本' },
+          ]}
+          onChange={(v) => {
+            restart();
+            setExpanded(v);
+          }}
+        />
         {/*
           §12.26：低置信句不再在课程页头部挂一段三行的黄字，而是这里一个可点的小字。
           点下去展开文本并滚到第一条 —— 「怎么办」只剩一下。
         */}
         {flagged.pending.size > 0 && (
-          <Button
-            variant="ghost"
+          <button
+            type="button"
             title="对齐置信度偏低的句子。点一下跳到第一条：听着起点对就点行号消掉它"
             onClick={() => {
               const first = Math.min(...flagged.pending);
@@ -250,28 +245,29 @@ export function ListenTab({ lesson }: { lesson: Lesson; cache: LessonCache | und
               setJump(first);
               pause();
             }}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-warn-soft px-3.5 text-note font-medium text-warn transition-colors hover:ring-1 hover:ring-warn/40 hover:ring-inset"
           >
+            <span aria-hidden className="size-1.5 rounded-full bg-warn" />
             {flagged.pending.size} 句待核对
-          </Button>
+          </button>
         )}
         {expanded ? (
           <>
-            <Button
-              variant={follow ? 'primary' : 'ghost'}
-              onClick={() => {
+            {/* §12.30：开关的字不随状态变（以前「跟随播放 / 不跟随」两个字来回换，读的人
+                分不清那是「现在的状态」还是「点了会变成的状态」）。开没开看底色和那颗点。 */}
+            <Toggle
+              on={follow}
+              onChange={(v) => {
                 restart();
-                setFollow((v) => !v);
+                setFollow(v);
               }}
             >
-              {follow ? '跟随播放' : '不跟随'}
-            </Button>
+              跟随播放
+            </Toggle>
             {translated && (
-              <Button
-                variant={settings.showTranslation ? 'primary' : 'ghost'}
-                onClick={() => void update({ showTranslation: !settings.showTranslation })}
-              >
-                {settings.showTranslation ? '显示中文' : '不显示中文'}
-              </Button>
+              <Toggle on={settings.showTranslation} onChange={(v) => void update({ showTranslation: v })}>
+                显示中文
+              </Toggle>
             )}
             <Hint>点任意一个词从那里开始播。</Hint>
           </>
@@ -378,12 +374,14 @@ function BlindView({ lines, numbers }: { lines: KaraokeLine[]; numbers: Map<numb
   const shown = at >= 0 ? (numbers.get(playable[at].index) ?? at + 1) : null;
 
   return (
-    <section aria-label="盲听进度" className="space-y-4 rounded-box border border-line bg-raised px-4 py-6">
+    <section aria-label="盲听进度" className="space-y-5 rounded-box border border-line bg-raised px-5 pt-8 pb-5 shadow-sm">
       <p className="text-center">
         <span className="tnum text-word font-semibold text-ink" data-testid="blind-current">
           {shown === null ? '—' : `第 ${shown} 句`}
         </span>
-        <span className="tnum mt-1 block text-note text-muted">共 {playable.length} 句</span>
+        <span className="tnum mt-1 block text-note text-muted">
+共 {playable.length} 句
+        </span>
       </p>
       {/* 一格一句。听过的 accent、正在听的 warn、没听的 line-strong；点一格从那句开始播。
           格子很窄，所以热区靠整条的高度（h-11）而不是格子本身的宽度。 */}
@@ -399,7 +397,7 @@ function BlindView({ lines, numbers }: { lines: KaraokeLine[]; numbers: Map<numb
           >
             <span
               className={`block h-2 w-full rounded-full ${
-                i === at ? 'h-3 bg-warn' : i < at ? 'bg-accent' : 'bg-line-strong'
+                i === at ? 'h-3.5 bg-warn shadow-sm' : i < at ? 'bg-accent' : 'bg-line-strong hover:bg-muted'
               }`}
             />
           </button>

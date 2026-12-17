@@ -399,8 +399,8 @@ export function BookImportPage() {
                                   aria-pressed={!off}
                                   aria-label={`音轨 ${t}`}
                                   onClick={() => toggleTrack(section.id, t)}
-                                  className={`tnum rounded-ctl border px-2 py-0.5 text-note ${
-                                    off ? 'border-line text-faint line-through' : 'border-accent text-accent'
+                                  className={`tnum rounded-full px-2.5 py-0.5 text-note ring-1 ring-inset ${
+                                    off ? 'text-faint line-through ring-line' : 'bg-accent-soft text-accent ring-accent/30'
                                   }`}
                                 >
                                   {t}

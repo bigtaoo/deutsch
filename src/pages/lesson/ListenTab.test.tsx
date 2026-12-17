@@ -9,7 +9,7 @@
 // 当前词的底色不许是当前行的底色。换别的配色照样过，退回同色就红。
 
 import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { ListenTab } from './ListenTab';
 import { audioPlayer } from '@/audio/player';
 import { useLessonStore } from '@/state/useLessonStore';
@@ -271,7 +271,16 @@ describe('ListenTab — 三条提示的出现条件', () => {
       screen.getByRole('button', { name: '看文本' }).click();
     });
 
-    expect(screen.getByText('不显示中文')).toBeTruthy();
+    // §12.30：开关的字不随状态变，开没开看 aria-pressed（以前是「显示中文 / 不显示中文」来回换字）
+    const toggle = screen.getByRole('button', { name: '显示中文' });
+    expect(toggle).toHaveAttribute('aria-pressed');
+    const before = toggle.getAttribute('aria-pressed');
+    await act(async () => {
+      toggle.click();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '显示中文' }).getAttribute('aria-pressed')).not.toBe(before),
+    );
   });
 });
 

@@ -73,8 +73,12 @@ export function SourcesPage() {
             <button
               key={s.id}
               onClick={() => setSource(s)}
-              className={`rounded-ctl px-3 py-1.5 text-ui ${
-                s.id === source.id ? 'bg-accent text-accent-ink' : 'border border-line-strong'
+              type="button"
+              aria-pressed={s.id === source.id}
+              className={`inline-flex min-h-9 items-center rounded-full px-3.5 text-ui transition-colors ${
+                s.id === source.id
+                  ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/30 ring-inset'
+                  : 'text-ink ring-1 ring-line-strong ring-inset hover:bg-sunken'
               }`}
             >
               {s.name}

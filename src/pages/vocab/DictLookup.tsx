@@ -25,7 +25,8 @@ import { ensureWordAudio, speak, type WordAudioSource } from '@/dict/audio';
 import { audioPlayer } from '@/audio/player';
 import { aiAvailable, explainWithAi, getCachedAiNote } from '@/ai/explain';
 import { useSettingsStore } from '@/state/useSettingsStore';
-import { Button, Card, Chip, Hint, Note, Section, field } from '@/components/ui';
+import { Button, Card, Chip, Hint, Note, Section } from '@/components/ui';
+import { SearchIcon } from '@/components/controlIcons';
 import type { DictLookup, DictPos } from '@/dict/types';
 import { AddToDrill } from '../drill/AddToDrill';
 
@@ -186,42 +187,48 @@ export function DictLookup() {
 
   return (
     <Section title="查词">
+      {/* §12.30：一颗胶囊里放下放大镜、输入框和「查」—— 查词是这一页的第二个主角，
+          不该长得像设置页里的一个表单字段。变音字母是下面一排小圆键。 */}
       <form
-        className="flex flex-wrap items-center gap-2"
+        className="space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
           submit(draft);
         }}
       >
-        <input
-          ref={inputRef}
-          className={`${field} min-w-0 flex-1 px-3 py-2`}
-          placeholder="课上碰到的词，原样输入（Plattformen 也行）"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="search"
-        />
-        <Button type="submit" variant="primary" disabled={!draft.trim()}>
-          查
-        </Button>
+        <div className="flex items-center gap-2 rounded-full bg-raised py-1 pr-1 pl-4 ring-1 ring-line-strong ring-inset focus-within:ring-2 focus-within:ring-accent">
+          <SearchIcon className="size-5 shrink-0 text-muted" />
+          <input
+            ref={inputRef}
+            aria-label="要查的词"
+            className="min-w-0 flex-1 bg-transparent py-1.5 text-de text-ink outline-none placeholder:text-faint"
+            placeholder="输入要查的词"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="search"
+          />
+          <Button type="submit" variant="primary" disabled={!draft.trim()}>
+            查
+          </Button>
+        </div>
         {/* 变音字母：手机上的中英键盘打不出 ä ö ü ß，而这是德语查词的主路径之一。
             追加在末尾而不是插在光标处：这是个短查询框，从左到右打完就完了。 */}
-        <div className="flex gap-1">
+        <div className="flex gap-1.5 pl-2">
           {UMLAUTS.map((ch) => (
-            <Button
+            <button
               key={ch}
               type="button"
-              className="px-2"
+              className="flex size-9 items-center justify-center rounded-full bg-sunken text-de text-ink transition-colors hover:bg-line active:scale-95"
               onClick={() => {
                 setDraft((d) => d + ch);
                 inputRef.current?.focus();
               }}
             >
               {ch}
-            </Button>
+            </button>
           ))}
         </div>
       </form>

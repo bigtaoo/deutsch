@@ -149,9 +149,9 @@ describe('标签的样子（§12.29）', () => {
   });
 });
 
-/** 带「‹」的那条返回（‹ 是 aria-hidden，按可及名字找会跟齿轮的「设置」撞上）。 */
+/** 左上角那条返回（箭头是 aria-hidden 的图标，按可及名字找会跟齿轮的「设置」撞上）。 */
 function backLink(): HTMLElement {
-  const links = screen.getAllByRole('link').filter((a) => a.textContent?.startsWith('‹'));
+  const links = screen.queryAllByTestId('back');
   expect(links).toHaveLength(1);
   return links[0]!;
 }
@@ -202,6 +202,16 @@ describe('顶部栏', () => {
     render(<TopBar route={{ name: 'drill' }} />);
     expect(backLink().textContent).toContain('单词');
     expect(backLink().getAttribute('href')).toBe('#/vocab');
+  });
+
+  it('设置的二级页（§12.31）回设置第一层；第一层自己没有返回', () => {
+    const r1 = render(<TopBar route={{ name: 'settings', page: 'account' }} />);
+    expect(backLink().textContent).toContain('设置');
+    expect(backLink().getAttribute('href')).toBe('#/settings');
+    r1.unmount();
+
+    render(<TopBar route={{ name: 'settings' }} />);
+    expect(screen.queryByTestId('back')).toBeNull();
   });
 
   it('跟读进行中：顶栏只剩「× 停下」，换课、⋯、齿轮都收起', () => {

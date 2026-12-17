@@ -46,7 +46,7 @@ export function LessonsPage() {
         <Banner
           tone="warn"
           title="手动备份已经过期半年了"
-          action={<Button onClick={() => navigate({ name: 'settings' })}>去导出</Button>}
+          action={<Button onClick={() => navigate({ name: 'settings', page: 'account' })}>去导出</Button>}
         >
           <p>自动同步只防一种故障。同步服务器本身出问题（机器没了、证书过期、账号登不上）时，能救回来的只有那份导出文件。</p>
         </Banner>
@@ -73,7 +73,7 @@ export function LessonsPage() {
       </div>
 
       {backupStage === 'remind' && (
-        <Note tone="warn" action={<a className="underline" href={href({ name: 'settings' })}>去导出</a>}>
+        <Note tone="warn" action={<a className="underline" href={href({ name: 'settings', page: 'account' })}>去导出</a>}>
           {lastBackupAt === undefined ? '还没手动导出过备份。' : '距上次手动导出已超过 90 天。'}
         </Note>
       )}

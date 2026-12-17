@@ -17,7 +17,25 @@ export type Route =
   | { name: 'drill' }
   | { name: 'cache' }
   | { name: 'record' }
-  | { name: 'settings' };
+  /** 设置。`page` 缺省是第一层那张入口列表；带上就是某一个二级页（§12.31）。 */
+  | { name: 'settings'; page?: SettingsPage };
+
+/**
+ * 设置的二级页（§12.31，变更 101）。第一层只是一张入口列表，每个入口一页；
+ * 课程那一组（课程管理、导入、素材…）本来就是独立页，不在这里。
+ */
+export const SETTINGS_PAGES = ['study', 'account', 'appearance', 'dict', 'align', 'storage', 'version'] as const;
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
+
+export const SETTINGS_PAGE_LABELS: Record<SettingsPage, string> = {
+  study: '学习参数',
+  account: '账号与备份',
+  appearance: '外观',
+  dict: '词典',
+  align: '对齐后端',
+  storage: '本机存储',
+  version: '版本与诊断',
+};
 
 /**
  * 一课的所有 tab。**顺序就是真实动线**（§12.6）：通听 → 跟读。
@@ -80,8 +98,11 @@ function parse(hash: string): Route {
       return { name: 'cache' };
     case 'record':
       return { name: 'record' };
-    case 'settings':
-      return { name: 'settings' };
+    case 'settings': {
+      const page = parts[1] as SettingsPage | undefined;
+      // 不认识的二级页落回第一层，不落回首页 —— 人想去的显然是设置。
+      return page && SETTINGS_PAGES.includes(page) ? { name: 'settings', page } : { name: 'settings' };
+    }
     case 'lesson': {
       const tab = parts[2] as LessonTab | undefined;
       return {
@@ -104,6 +125,8 @@ export function href(route: Route): string {
       return '#/lessons';
     case 'lesson':
       return `#/lesson/${route.lessonId}/${route.tab}`;
+    case 'settings':
+      return route.page ? `#/settings/${route.page}` : '#/settings';
     default:
       return `#/${route.name}`;
   }

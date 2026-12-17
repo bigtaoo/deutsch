@@ -150,7 +150,8 @@ test('单个文件的课在课程页上绑回同一份音频：提示时间戳�
 
   await page.locator('input[type="file"][accept="audio/*"]:not([webkitdirectory])').setInputFiles([wav('solo.wav')]);
   // 绑上之后「素材未下载」那块横幅整个消失（提示文字在它里面，跟着一起没了），播放器拿到了 2 秒的音频
-  await expect(page.getByText('0:00.0 / 0:02')).toBeVisible();
+  // §12.30：时间码分坐进度条两端，右边那个是总长
+  await expect(page.getByRole('region', { name: '播放条' }).getByText('0:02', { exact: true })).toBeVisible();
   // 判据是**底部没有冒出对齐进度条**：排进队的话它在 enqueue 的同一帧就出现（反向验证过：
   // 把 shouldRealign 改回恒为 true，这一条会红）。等一会儿再看，是因为这是一个「不该发生」的断言
   await page.waitForTimeout(1500);

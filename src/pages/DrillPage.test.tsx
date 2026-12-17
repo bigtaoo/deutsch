@@ -153,7 +153,9 @@ describe('作答', () => {
 
     await waitFor(async () => expect((await getDrillState()).progress[`word:${id}`]).toBeDefined());
 
-    fireEvent.click(await screen.findByRole('button', { name: '☆ 标记' }));
+    const flag = await screen.findByRole('button', { name: '标记' });
+    expect(flag).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(flag);
     const input = await screen.findByLabelText('改正确答案的中文');
     fireEvent.change(input, { target: { value: '租房押金（改）' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));

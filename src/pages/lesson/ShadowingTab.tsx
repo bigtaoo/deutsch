@@ -17,7 +17,8 @@ import { hasTranslations } from '@/lesson/translation';
 import { useLessonStore } from '@/state/useLessonStore';
 import { useSettingsStore } from '@/state/useSettingsStore';
 import { PLAYBACK_RATES, RateSwitch } from '@/components/AudioBar';
-import { Banner, Button, Card, Disclosure, EmptyState, Hint, field } from '@/components/ui';
+import { Banner, Button, Card, Disclosure, EmptyState, Hint, IconButton, Toggle, field } from '@/components/ui';
+import { FlagIcon, ReplayIcon, SkipIcon } from '@/components/controlIcons';
 import { keepCentered } from '@/components/keepCentered';
 import { useBottomInset } from '@/components/bottomLayer';
 import { setFocus } from '@/app/focus';
@@ -389,37 +390,52 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
         <StepButton state={state} onSkip={() => machine.skip()} />
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" onClick={() => machine.previous()}>← 上一句</Button>
-        <Button variant="ghost" onClick={() => machine.replay()}>重播</Button>
-        <Button variant="ghost" onClick={() => machine.next()}>下一句 →</Button>
-        <Button
-          variant={
-            currentSentenceIndex !== null && lesson.sentences[currentSentenceIndex]?.markedDifficult
-              ? 'primary'
-              : 'ghost'
-          }
-          onClick={() => toggleDifficult(currentSentenceIndex)}
-        >
-          标困难
-        </Button>
-        <RateSwitch
-          rate={settings.playbackRate}
-          onChange={(r) => void update({ playbackRate: r })}
-        />
+      {/* §12.30：换句三键收成一组图标（跟播放条同一套「上一句 / 下一句」），标困难是一面旗子：
+          标过是实心的、坐进浅色底。变速和中文开关放第二组。字没了，名字还在 aria-label 里。 */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex items-center gap-0.5 rounded-full bg-sunken p-0.5">
+          <IconButton label="上一句" onClick={() => machine.previous()}>
+            <SkipIcon className="size-5" back />
+          </IconButton>
+          <IconButton label="重播" title="重播（Space）" onClick={() => machine.replay()}>
+            <ReplayIcon className="size-5" />
+          </IconButton>
+          <IconButton label="下一句" onClick={() => machine.next()}>
+            <SkipIcon className="size-5" />
+          </IconButton>
+        </div>
+        {(() => {
+          const marked =
+            currentSentenceIndex !== null && !!lesson.sentences[currentSentenceIndex]?.markedDifficult;
+          return (
+            <button
+              type="button"
+              aria-pressed={marked}
+              title="标成困难句（D）"
+              onClick={() => toggleDifficult(currentSentenceIndex)}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full pr-3.5 pl-3 text-ui transition-colors ${
+                marked ? 'bg-warn-soft font-medium text-warn' : 'text-muted ring-1 ring-line ring-inset hover:text-ink'
+              }`}
+            >
+              <FlagIcon className="size-4" filled={marked} />
+              标困难
+            </button>
+          );
+        })()}
+        <RateSwitch rate={settings.playbackRate} onChange={(r) => void update({ playbackRate: r })} />
         {translated && (
-          <Button
-            variant={settings.showTranslation ? 'primary' : 'ghost'}
-            onClick={() => void update({ showTranslation: !settings.showTranslation })}
-          >
-            {settings.showTranslation ? '显示中文' : '不显示中文'}
-          </Button>
+          <Toggle on={settings.showTranslation} onChange={(v) => void update({ showTranslation: v })}>
+            显示中文
+          </Toggle>
         )}
       </div>
 
+      {/* 快捷键只对有键盘的人有用：手机上这一行只剩「队列几句」。 */}
       <Hint>
-        队列 {queue.length} 句 · Enter 主按钮 · Space 重播 · ←/→ 换句 · D 标困难 · +/- 变速 · Esc 停下。
-        变速即时生效，不重启当前句。
+        队列 {queue.length} 句
+        <span className="hidden sm:inline">
+          {' '}· Enter 主按钮 · Space 重播 · ←/→ 换句 · D 标困难 · +/- 变速 · Esc 停下。变速即时生效，不重启当前句。
+        </span>
       </Hint>
     </div>
   );
@@ -458,7 +474,10 @@ function CurrentSentenceCard({
           <div className="flex items-baseline gap-3">
             <span className="text-note text-faint">第 {displayNumber ?? '—'} 句</span>
             {sentence.markedDifficult && (
-              <span className="rounded-ctl bg-warn-soft px-2 py-0.5 text-note text-warn">困难</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2.5 py-0.5 text-note font-medium text-warn">
+                <FlagIcon className="size-3.5" filled />
+                困难
+              </span>
             )}
             {/* 停着的时候不报遍数 —— 那时 pass 还是 0，「第 0 遍 · 还剩 0 遍」只会让人以为坏了。
                 换成一句话说清这张卡为什么已经有内容：它是上次停下的地方（FR-6.11）。 */}
@@ -544,19 +563,15 @@ function StepIndicator({ phase, echoOn }: { phase: ShadowingState['phase']; echo
     <ol aria-label="这一句的步骤" className="flex flex-wrap items-center gap-1 text-note">
       {steps.map((step, i) => (
         <li key={step} className="flex items-center gap-1">
-          {i > 0 && (
-            <span aria-hidden className="text-faint">
-              →
-            </span>
-          )}
+          {i > 0 && <span aria-hidden className="h-px w-3 bg-line-strong" />}
           <span
             aria-current={i === at ? 'step' : undefined}
             className={
               i === at
-                ? 'rounded-ctl bg-accent px-2 py-0.5 font-medium text-accent-ink'
+                ? 'rounded-full bg-accent px-2.5 py-0.5 font-medium text-accent-ink shadow-sm'
                 : i < at
-                  ? 'px-2 py-0.5 text-muted'
-                  : 'px-2 py-0.5 text-faint'
+                  ? 'rounded-full bg-accent-soft px-2.5 py-0.5 text-accent'
+                  : 'px-2.5 py-0.5 text-faint'
             }
           >
             {step}
@@ -592,7 +607,7 @@ function StepButton({ state, onSkip }: { state: ShadowingState; onSkip: () => vo
       <button
         type="button"
         onClick={onSkip}
-        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-ctl border border-danger bg-danger-soft px-4 py-3 text-ui font-medium text-danger"
+        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-full border border-danger bg-danger-soft px-4 py-3 text-ui font-medium text-danger"
       >
         <span aria-hidden className="relative flex h-3 w-3">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-60" />
@@ -636,8 +651,8 @@ function GapCountdown({ state }: { state: ShadowingState }) {
   if (state.phase === 'echo') {
     return (
       <div className="space-y-1">
-        <div className="h-2 rounded-ctl bg-accent-soft">
-          <div className="h-2 w-full rounded-ctl bg-accent opacity-60" />
+        <div className="h-2 rounded-full bg-accent-soft">
+          <div className="h-2 w-full rounded-full bg-accent opacity-60" />
         </div>
         <p className="text-note text-accent">回放你刚才的跟读 —— 和原句比一比</p>
       </div>
@@ -647,8 +662,8 @@ function GapCountdown({ state }: { state: ShadowingState }) {
   if (state.phase === 'reprise') {
     return (
       <div className="space-y-1">
-        <div className="h-2 rounded-ctl bg-sunken">
-          <div className="h-2 w-full rounded-ctl bg-accent" />
+        <div className="h-2 rounded-full bg-sunken">
+          <div className="h-2 w-full rounded-full bg-accent" />
         </div>
         <p className="text-note text-accent">再听一遍原句 —— 刚听完自己，对照着听</p>
       </div>
@@ -657,15 +672,15 @@ function GapCountdown({ state }: { state: ShadowingState }) {
 
   if (state.phase !== 'gap') {
     return (
-      <div className="h-2 rounded-ctl bg-sunken">
-        <div className={`h-2 rounded-ctl ${state.phase === 'playing' ? 'w-full bg-accent' : 'w-0'}`} />
+      <div className="h-2 rounded-full bg-sunken">
+        <div className={`h-2 rounded-full ${state.phase === 'playing' ? 'w-full bg-accent' : 'w-0'}`} />
       </div>
     );
   }
 
   return (
     <div className="space-y-1">
-      <div className="h-2 overflow-hidden rounded-ctl bg-ok-soft">
+      <div className="h-2 overflow-hidden rounded-full bg-ok-soft">
         <div className="h-2 bg-ok transition-none" style={{ width: `${(1 - progress) * 100}%` }} />
       </div>
       <p className="text-note text-ok">

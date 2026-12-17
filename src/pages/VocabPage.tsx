@@ -71,7 +71,7 @@ export function TodayCard({
   const finished = done > 0 && remaining === 0;
   const denom = Math.max(total, 1);
   return (
-    <section className="space-y-4 rounded-box border border-line bg-raised p-4" aria-label="今天">
+    <section className="space-y-4 rounded-box border border-line bg-raised p-5 shadow-sm" aria-label="今天">
       {/* §12.28 第 9 条：进度画成一个环，数字放在环里 —— 这是这一页唯一要一眼看到的东西。
           下面那句话是「今天 200 个」这个数的解释：不是任务，背到哪儿停都行。 */}
       <div className="flex items-center gap-4">
@@ -93,7 +93,7 @@ export function TodayCard({
               到期复习 {remainingReview} · 新词 {remainingNew}
             </p>
           )}
-          <Button variant="primary" className="w-full py-4 text-de" disabled={remaining === 0} onClick={() => navigate({ name: 'drill' })}>
+          <Button variant="primary" className="min-h-13 w-full text-de font-semibold" disabled={remaining === 0} onClick={() => navigate({ name: 'drill' })}>
             {done > 0 ? '继续' : '开始'}
           </Button>
         </>
@@ -167,7 +167,9 @@ function Library({ state, wordbank }: { state: DrillState; wordbank: CachedWordb
                   type="button"
                   aria-pressed={on}
                   onClick={() => toggleCategory(c)}
-                  className={`rounded-full border px-3 py-1 text-ui ${on ? 'border-accent bg-accent-soft text-accent' : 'border-line text-muted'}`}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-ui transition-colors ${
+                    on ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/30 ring-inset' : 'text-muted ring-1 ring-line ring-inset hover:text-ink'
+                  }`}
                 >
                   {CATEGORY_LABELS[c]}（{counts[c]}）
                 </button>

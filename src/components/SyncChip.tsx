@@ -128,7 +128,7 @@ export function SyncChip() {
               ) : state.status === 'signed-in' && state.account ? (
                 <span className="truncate text-ok">{state.account.email}</span>
               ) : (
-                <a className="text-warn underline" href={href({ name: 'settings' })} onClick={() => setOpen(false)}>
+                <a className="text-warn underline" href={href({ name: 'settings', page: 'account' })} onClick={() => setOpen(false)}>
                   未登录 —— 去登录
                 </a>
               )}
@@ -169,7 +169,7 @@ export function SyncChip() {
             )}
             <a
               className="block pt-1 text-muted underline"
-              href={href({ name: 'settings' })}
+              href={href({ name: 'settings', page: 'account' })}
               onClick={() => setOpen(false)}
             >
               同步与备份设置

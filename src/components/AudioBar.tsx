@@ -11,7 +11,8 @@ import { useState } from 'react';
 import { audioPlayer } from '@/audio/player';
 import { useAudioPlaying, useAudioTime, type LessonAudioState } from '@/audio/useLessonAudio';
 import { useBottomLayer, useHasTabBar } from './bottomLayer';
-import { Button, formatTime } from './ui';
+import { IconButton, Segmented, formatTime } from './ui';
+import { LoopIcon, PauseIcon, PlayIcon, SkipIcon } from './controlIcons';
 import { LOOP_LABELS, nextLoopMode, useLoopMode } from '@/pages/lesson/loop';
 
 export const PLAYBACK_RATES = [0.7, 0.85, 1.0, 1.2] as const;
@@ -60,52 +61,61 @@ export function AudioBar({ audio, rate, onRateChange, children, loop = false, on
       className={`fixed inset-x-0 z-30 border-t border-line bg-raised/95 backdrop-blur ${tabbarBelow ? '' : 'app-bottom-safe'}`}
       style={{ bottom: 'var(--tabbar-h, 0px)' }}
     >
-      <div className="mx-auto max-w-4xl space-y-2 px-4 py-2">
-        {/* 进度条自己占一整行。以前它和播放键、时间码、四个变速键挤在一行里，
-            375px 宽的手机上最右边那个 1.2× 直接被切掉 —— 而这一整条的存在理由
-            就是「手机上够得着」。占一行同时把拖拽目标变宽了。 */}
-        <input
-          type="range"
-          aria-label="进度"
-          className="block w-full accent-accent"
-          min={0}
-          max={Math.max(duration, 0.1)}
-          step={0.1}
-          value={Math.min(time, duration)}
-          disabled={disabled}
-          onChange={(e) => audioPlayer.seek(Number(e.target.value))}
-        />
-
-        {/* 窄屏放不下一行（上一句·播放·下一句·循环·时间·变速）就折到第二行：固定定位的条溢出不会撑出横向滚动条，
-            只会把右边的变速直接切掉，所以 e2e 量的是条里每个按钮的右边沿。 */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {onPrev && (
-            <Button variant="ghost" disabled={disabled} aria-label="上一句" className="px-2" onClick={onPrev}>
-              <SkipIcon className="size-5" back />
-            </Button>
-          )}
-          <Button
-            variant="primary"
+      <div className="mx-auto max-w-4xl space-y-1.5 px-4 pt-2 pb-2">
+        {/* 进度条自己占一整行，时间码分坐两端（§12.30）。以前它和播放键、时间码、四个变速键
+            挤在一行里，375px 宽的手机上最右边那个 1.2× 直接被切掉。 */}
+        <div className="flex items-center gap-3">
+          <span className="tnum min-w-12 shrink-0 text-note text-muted">{formatTime(time)}</span>
+          <input
+            type="range"
+            aria-label="进度"
+            className="seek min-w-0 flex-1"
+            min={0}
+            max={Math.max(duration, 0.1)}
+            step={0.1}
+            value={Math.min(time, duration)}
             disabled={disabled}
-            title={reason}
-            className="min-w-16"
-            onClick={() => (playing ? audioPlayer.pause() : void audioPlayer.play())}
-          >
-            {playing ? '暂停' : '播放'}
-          </Button>
-          {onNext && (
-            <Button variant="ghost" disabled={disabled} aria-label="下一句" className="px-2" onClick={onNext}>
-              <SkipIcon className="size-5" />
-            </Button>
-          )}
+            // 已放过的那一段用强调色填上：原生 range 在 WebKit 上没有这一段，只能自己画。
+            style={{ '--seek': `${duration > 0 ? (Math.min(time, duration) / duration) * 100 : 0}%` } as React.CSSProperties}
+            onChange={(e) => audioPlayer.seek(Number(e.target.value))}
+          />
+          <span className="tnum min-w-12 shrink-0 text-right text-note text-muted">{formatTime(duration, 0)}</span>
+        </div>
 
-          {loop && <LoopButton />}
-
-          <span className="tnum shrink-0 text-note text-muted">
-            {formatTime(time)} / {formatTime(duration, 0)}
-          </span>
-
-          <RateSwitch className="ml-auto" rate={rate} disabled={disabled} onChange={onRateChange} />
+        {/* 三段：左边循环，中间「上一句 · 播放 · 下一句」，右边变速。左右两段等宽，
+            播放键才真的在正中间 —— 拇指不用找。窄屏放不下就折行：固定定位的条溢出不会撑出
+            横向滚动条，只会把右边的变速直接切掉，所以 e2e 量的是条里每个按钮的右边沿。 */}
+        <div className="flex flex-wrap items-center gap-y-1">
+          <div className="flex flex-1 basis-0 items-center">{loop && <LoopButton />}</div>
+          <div className="flex shrink-0 items-center gap-1">
+            {onPrev && (
+              <IconButton label="上一句" disabled={disabled} onClick={onPrev}>
+                <SkipIcon className="size-6" back />
+              </IconButton>
+            )}
+            <IconButton
+              label={playing ? '暂停' : '播放'}
+              title={reason ?? (playing ? '暂停' : '播放')}
+              tone="primary"
+              size="lg"
+              disabled={disabled}
+              onClick={() => (playing ? audioPlayer.pause() : void audioPlayer.play())}
+            >
+              {playing ? <PauseIcon className="size-6" /> : <PlayIcon className="size-6" />}
+            </IconButton>
+            {onNext && (
+              <IconButton label="下一句" disabled={disabled} onClick={onNext}>
+                <SkipIcon className="size-6" />
+              </IconButton>
+            )}
+          </div>
+          <div className="flex flex-1 basis-0 justify-end">
+            {/* 手机一行放不下「循环 · 三颗键 · 四档变速」：窄屏换成一颗轮换键，宽屏才摊开成分段。 */}
+            <div className="hidden sm:block">
+              <RateSwitch rate={rate} disabled={disabled} onChange={onRateChange} />
+            </div>
+            <RateCycle rate={rate} disabled={disabled} onChange={onRateChange} className="sm:hidden" />
+          </div>
         </div>
 
         {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -115,45 +125,64 @@ export function AudioBar({ audio, rate, onRateChange, children, loop = false, on
   );
 }
 
-/** 跳句图标：一根竖线 + 一个三角。手写 SVG（§12.7），emoji 的 ⏮ 在 iOS 上是彩色的。 */
-function SkipIcon({ className, back = false }: { className: string; back?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinejoin="round"
-      strokeLinecap="round"
-      className={className}
-      style={back ? { transform: 'scaleX(-1)' } : undefined}
-      aria-hidden
-    >
-      <path d="M6 5.5v13l10-6.5z" />
-      <path d="M18.5 5.5v13" />
-    </svg>
-  );
-}
-
-/** 循环档位：一个键轮换三档（不循环 → 本课循环 → 顺播本组）。 */
+/**
+ * 循环档位：一个键轮换三档（不循环 → 本课循环 → 顺播本组）。
+ * 不循环时只是一个灰图标；开着的时候坐进浅色胶囊、旁边写上是哪一档 —— 「现在会不会接着放」
+ * 是放下手机之前要一眼确认的事，不能只靠图标里那个小小的「1」。
+ */
 function LoopButton() {
   const [mode, setMode] = useLoopMode();
+  const on = mode !== 'off';
   return (
     <button
       type="button"
       aria-label={`循环：${LOOP_LABELS[mode]}`}
       title="点一下换一档"
       onClick={() => setMode(nextLoopMode(mode))}
-      className={`min-h-11 shrink-0 rounded-ctl border px-2 text-note ${
-        mode === 'off' ? 'border-line text-muted' : 'border-accent bg-accent-soft text-accent'
+      className={`flex min-h-11 shrink-0 items-center gap-1 rounded-full text-note transition-colors ${
+        on ? 'bg-accent-soft pr-3 pl-2.5 font-medium text-accent' : 'w-11 justify-center text-muted hover:bg-sunken hover:text-ink'
       }`}
     >
-      {LOOP_LABELS[mode]}
+      <LoopIcon mode={mode} className="size-5" />
+      {on && <span aria-hidden>{mode === 'lesson' ? '本课' : '本组'}</span>}
     </button>
   );
 }
 
 /** 变速。跟读页也用同一套外观，所以单独导出 —— 以前那里是复制了一份。 */
+const rateLabel = (r: number) => `${r.toFixed(2).replace(/0$/, '')}×`;
+
+/** 窄屏的变速：一颗键写着当前倍速，点一下换下一档（到头回到最慢）。 */
+function RateCycle({
+  rate,
+  disabled,
+  className = '',
+  onChange,
+}: {
+  rate: number;
+  disabled: boolean;
+  className?: string;
+  onChange: (rate: number) => void;
+}) {
+  const i = PLAYBACK_RATES.findIndex((r) => r === rate);
+  const next = PLAYBACK_RATES[(i + 1) % PLAYBACK_RATES.length];
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={`变速：${rateLabel(rate)}`}
+      title="点一下换一档"
+      onClick={() => {
+        audioPlayer.setRate(next);
+        onChange(next);
+      }}
+      className={`tnum min-h-11 min-w-14 rounded-full bg-sunken px-3 text-ui font-semibold text-ink transition-colors hover:bg-line disabled:opacity-40 ${className}`}
+    >
+      {rateLabel(rate)}
+    </button>
+  );
+}
+
 export function RateSwitch({
   rate,
   disabled = false,
@@ -166,23 +195,18 @@ export function RateSwitch({
   onChange: (rate: number) => void;
 }) {
   return (
-    <div className={`flex shrink-0 overflow-hidden rounded-ctl border border-line-strong ${className}`}>
-      {PLAYBACK_RATES.map((r) => (
-        <button
-          key={r}
-          disabled={disabled}
-          // FR-6.3：切换即时生效，不重启当前句 —— 所以只改 playbackRate，不碰 currentTime。
-          onClick={() => {
-            audioPlayer.setRate(r);
-            onChange(r);
-          }}
-          className={`tnum px-2 text-note disabled:opacity-40 ${
-            r === rate ? 'bg-accent text-accent-ink' : 'bg-raised text-muted hover:bg-sunken'
-          }`}
-        >
-          {r.toFixed(2).replace(/0$/, '')}×
-        </button>
-      ))}
-    </div>
+    <Segmented<number>
+      label="变速"
+      size="sm"
+      className={className}
+      disabled={disabled}
+      value={rate}
+      options={PLAYBACK_RATES.map((r) => ({ value: r, label: <span className="tnum">{rateLabel(r)}</span> }))}
+      // FR-6.3：切换即时生效，不重启当前句 —— 所以只改 playbackRate，不碰 currentTime。
+      onChange={(r) => {
+        audioPlayer.setRate(r);
+        onChange(r);
+      }}
+    />
   );
 }

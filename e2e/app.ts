@@ -34,7 +34,7 @@ export async function openSettingsPage(page: Page, label: string): Promise<void>
  * playwright.config.ts 里 acceptDownloads 是开着的。
  */
 export async function importBackup(page: Page, backup: BackupFile): Promise<void> {
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/account');
   await expect(page.getByRole('heading', { name: '手动导出与导入' })).toBeVisible();
 
   await page.locator('input[type="file"][accept="application/json"]').setInputFiles({

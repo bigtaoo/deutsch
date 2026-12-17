@@ -9,6 +9,8 @@ import {
   LESSON_TABS,
   LESSON_TAB_LABELS,
   PRACTICE_TABS,
+  SETTINGS_PAGES,
+  SETTINGS_PAGE_LABELS,
   href,
   lessonHref,
   navigate,
@@ -36,6 +38,19 @@ describe('解析', () => {
     for (const name of ['lessons', 'import', 'sources', 'vocab', 'drill', 'cache', 'record', 'settings'] as const) {
       expect(routeAt(`#/${name}`)).toEqual({ name });
     }
+  });
+
+  it('设置的二级页（§12.31）：#/settings/<页>；不认识的页落回设置第一层，不落回首页', () => {
+    for (const page of SETTINGS_PAGES) {
+      expect(routeAt(`#/settings/${page}`)).toEqual({ name: 'settings', page });
+      expect(href({ name: 'settings', page })).toBe(`#/settings/${page}`);
+    }
+    expect(routeAt('#/settings/nope')).toEqual({ name: 'settings' });
+    expect(href({ name: 'settings' })).toBe('#/settings');
+  });
+
+  it('每个设置二级页都有一个名字（顶栏标题与第一层入口共用它）', () => {
+    for (const page of SETTINGS_PAGES) expect(SETTINGS_PAGE_LABELS[page]).toBeTruthy();
   });
 
   it('复习页下线（变更 84）：旧书签 #/review 落到单词页', () => {
@@ -102,6 +117,7 @@ describe('生成', () => {
       { name: 'cache' },
       { name: 'record' },
       { name: 'settings' },
+      { name: 'settings', page: 'account' },
       ...LESSON_TABS.map((tab) => ({ name: 'lesson', lessonId: 'l-123', tab }) as Route),
     ];
     for (const route of routes) {

@@ -145,7 +145,7 @@ function App() {
         {route.name === 'drill' && <DrillPage />}
         {route.name === 'cache' && <CachePage />}
         {route.name === 'record' && <RecordPage />}
-        {route.name === 'settings' && <SettingsPage />}
+        {route.name === 'settings' && <SettingsPage page={route.page} />}
       </main>
 
       {shouldShowBottomTabs(route, !!focus) && <BottomTabs route={route} />}

@@ -75,7 +75,7 @@ test('打开应用直接落在上次那一课的通听；课名点开能换课',
 });
 
 test('深链接：地址栏直接粘进去就是那一页', async ({ page }) => {
-  for (const hash of ['#/vocab', '#/drill', '#/record', '#/settings', '#/cache', '#/sources', '#/lessons']) {
+  for (const hash of ['#/vocab', '#/drill', '#/record', '#/settings', '#/settings/version', '#/cache', '#/sources', '#/lessons']) {
     await page.goto(`/${hash}`);
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
     await expect(page.locator('main')).not.toBeEmpty();
@@ -128,6 +128,12 @@ test('控制台里没有报错 —— 白屏之前先是一条红字', async ({ 
   await page.goto('/#/drill');
   await page.goto('/#/record');
   await page.goto('/#/settings');
+  // 设置的每一个二级页都打开一次（§12.31）：拆页之后它们各自是一个挂载点，
+  // 以前全铺在一页上时「打开设置」顺手就把它们都渲染过了，现在不会。
+  for (const sub of ['study', 'account', 'appearance', 'dict', 'align', 'storage', 'version']) {
+    await page.goto(`/#/settings/${sub}`);
+    await expect(page.locator('main')).not.toBeEmpty();
+  }
   await page.goto('/#/lessons');
 
   expect(errors).toEqual([]);

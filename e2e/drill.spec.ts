@@ -43,7 +43,7 @@ test('今日卡片 → 会话：四个中文选项、答错展开卡背；停下
   expect(texts).toContain(ZH[word]);
 
   await page.getByRole('button', { name: '不认识' }).click();
-  await expect(page.getByRole('button', { name: '☆ 标记' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '标记', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByText('1 / 5')).toBeVisible();
 
   await page.getByRole('button', { name: '先停在这里' }).click();
@@ -75,7 +75,7 @@ test('标记后改中文，刷新之后还在（FR-22.9）', async ({ page }) =>
   const word = await currentWord(page);
 
   await page.getByRole('button', { name: '不认识' }).click();
-  await page.getByRole('button', { name: '☆ 标记' }).click();
+  await page.getByRole('button', { name: '标记', exact: true }).click();
   const input = page.getByLabel('改正确答案的中文');
   await input.fill(`${ZH[word]}（改过）`);
   await page.getByRole('button', { name: '保存' }).click();

@@ -247,15 +247,83 @@ body {
   fill: var(--color-raised);
 }
 
-/* 导航只在键盘聚焦时画框。鼠标点完之后那圈框会一直挂在刚点的那项上，像是卡住了。 */
+/* 导航和按钮只在键盘聚焦时画框。鼠标点完之后那圈框会一直挂在刚点的那项上，像是卡住了。
+   胶囊按钮（§12.30）配圆角框：outline 跟着 border-radius 走。 */
 .app-nav a:focus-visible,
-nav a:focus-visible {
+nav a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 .app-nav a:focus:not(:focus-visible),
-nav a:focus:not(:focus-visible) {
+nav a:focus:not(:focus-visible),
+button:focus:not(:focus-visible),
+summary:focus:not(:focus-visible) {
   outline: none;
+}
+
+/* 播放条的进度条（§12.30）。原生 range 在每个平台长得都不一样，WebKit 上连「已放过的那一段」
+   都不画。这里一条 6px 的圆角轨道，已放过的部分用强调色填（宽度由组件写进 --seek），
+   拇指是一颗带白边的强调色圆点。热区靠 input 自己的高度（28px），不靠那 6px。 */
+.seek {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-x;
+}
+.seek:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.seek::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--color-accent) 0 var(--seek, 0%),
+    var(--color-line-strong) var(--seek, 0%) 100%
+  );
+}
+.seek::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-line-strong);
+}
+.seek::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  border: 2px solid var(--color-raised);
+  box-shadow: 0 0 0 1px var(--color-line-strong), 0 1px 3px rgb(0 0 0 / 0.2);
+  transition: transform 0.12s;
+}
+.seek::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  border: 2px solid var(--color-raised);
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+}
+.seek:active::-webkit-slider-thumb {
+  transform: scale(1.25);
+}
+.seek:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 999px;
 }
 
 /* 行内代码：设置页里有一串服务器地址和几个环境变量名。默认的 <code> 只换个字体，

@@ -73,8 +73,8 @@ export function ChunkTabs<T>({
               setPicked(i);
               if (storageKey) writeSaved(storageKey, i);
             }}
-            className={`min-h-11 min-w-16 rounded-ctl border px-3 text-ui tnum ${
-              i === current ? 'border-accent bg-accent-soft text-accent' : 'border-line text-muted'
+            className={`min-h-10 min-w-16 rounded-full px-3.5 text-ui tnum transition-colors ring-1 ring-inset ${
+              i === current ? 'bg-accent-soft font-medium text-accent ring-accent/30' : 'text-muted ring-line hover:text-ink'
             }`}
           >
             {chunkLabel(i, page.length)}

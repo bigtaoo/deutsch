@@ -17,6 +17,7 @@ import type { DictEntry } from '@/dict/types';
 import type { DrillChoice } from '@/drill/round';
 import type { DrillMark, DrillMode, PoolItem } from '@/drill/types';
 import { Banner, Button, Card, field } from '@/components/ui';
+import { FlagIcon } from '@/components/controlIcons';
 
 export type CardPhase = 'asking' | 'flash' | 'revealed';
 
@@ -373,10 +374,14 @@ function DrillBack({
         <button
           type="button"
           onClick={() => void onSaveMark({ flagged: !flagged })}
-          className={`rounded-box border px-2 py-1 text-note active:scale-95 ${flagged ? 'border-warn text-warn' : 'border-line text-muted'}`}
+          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-note transition-colors active:scale-95 ${
+            flagged ? 'bg-warn-soft font-medium text-warn' : 'text-muted ring-1 ring-line ring-inset hover:text-ink'
+          }`}
           aria-pressed={flagged}
         >
-          {flagged ? '★ 已标记' : '☆ 标记'}
+          {/* §12.30：跟「标困难」同一面旗子；字不随状态变，标没标看旗子实不实、底色亮不亮。 */}
+          <FlagIcon className="size-4" filled={flagged} />
+          标记
         </button>
       </div>
       {saved && <p className="text-note text-ok">已改，下次出题用这一版</p>}

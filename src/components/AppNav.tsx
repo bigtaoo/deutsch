@@ -16,7 +16,7 @@
 // 以及推进去的流程页 / 准备页（导入、切句、译文…）。
 
 import { useState } from 'react';
-import { href, type LessonTab, type Route } from '@/app/router';
+import { href, SETTINGS_PAGE_LABELS, type LessonTab, type Route } from '@/app/router';
 import { useCurrentLessonId } from '@/app/currentLesson';
 import { useFocus } from '@/app/focus';
 import { useDrillToday } from '@/drill/useDrillToday';
@@ -26,6 +26,7 @@ import { SyncChip } from './SyncChip';
 import { LessonMenu } from './LessonMenu';
 import { LessonPicker } from './LessonPicker';
 import { CardsIcon, GearIcon, HeadphonesIcon, MicIcon } from './navIcons';
+import { BookIcon, ChevronDownIcon, ChevronLeftIcon, CloseIcon } from './controlIcons';
 
 type ActivityKey = 'listen' | 'shadowing' | 'vocab';
 
@@ -79,6 +80,7 @@ const SETTINGS_PAGES: Partial<Record<Route['name'], string>> = {
  * 一课的准备页（切句 / 译文 / 笔记 / 对齐）回这一课的通听，背词会话回单词。
  */
 function backOf(route: Route): { route: Route; label: string } | null {
+  if (route.name === 'settings' && route.page) return { route: { name: 'settings' }, label: '设置' };
   if (route.name in SETTINGS_PAGES) return { route: { name: 'settings' }, label: '设置' };
   if (route.name === 'drill') return { route: { name: 'vocab' }, label: '单词' };
   if (route.name === 'lesson' && route.tab !== 'listen' && route.tab !== 'shadowing') {
@@ -89,7 +91,7 @@ function backOf(route: Route): { route: Route; label: string } | null {
 
 function pageTitle(route: Route): string {
   if (route.name === 'vocab' || route.name === 'drill') return '单词';
-  if (route.name === 'settings') return '设置';
+  if (route.name === 'settings') return route.page ? SETTINGS_PAGE_LABELS[route.page] : '设置';
   return SETTINGS_PAGES[route.name] ?? '努力学德语';
 }
 
@@ -149,28 +151,30 @@ export function TopBar({ route }: { route: Route }) {
         <div className="flex min-w-0 flex-1 items-center">
           {lesson && !back ? (
             // 课名就是换课的开关（§12.28 第 3 条）。h1 留着：它仍是这一页的标题。
+            // §12.30：一颗胶囊（书 + 课名 + 下拉箭头）。以前它只是一行粗体字加一个淡淡的 ▾，
+            // 看上去是标题，不像能点的东西。专注时（跟读进行中）不让换课，胶囊退回成一行字。
             <h1 className="min-w-0 text-ui font-semibold sm:ml-2">
               <button
                 type="button"
                 onClick={() => setPicking(true)}
                 disabled={!!focus}
-                className="-ml-2 flex min-h-11 max-w-full items-center gap-1 rounded-ctl px-2 text-left hover:bg-sunken disabled:hover:bg-transparent"
+                className={`flex min-h-10 max-w-full items-center gap-2 rounded-full pr-2.5 pl-3 text-left transition-colors ${
+                  focus ? '' : 'bg-sunken hover:bg-line'
+                }`}
               >
+                <BookIcon className="size-5 shrink-0 text-accent" />
                 <span className="min-w-0 truncate">{lesson.title}</span>
-                {!focus && (
-                  <span aria-hidden className="shrink-0 text-note text-faint">
-                    ▾
-                  </span>
-                )}
+                {!focus && <ChevronDownIcon className="size-4 shrink-0 text-muted" />}
               </button>
             </h1>
           ) : back ? (
             <>
               <a
                 href={href(back.route)}
-                className="-ml-2 flex min-h-11 shrink-0 items-center gap-1 rounded-ctl px-2 text-ui text-muted hover:bg-sunken"
+                data-testid="back"
+                className="-ml-2 flex min-h-11 shrink-0 items-center gap-0.5 rounded-full pr-3 pl-1.5 text-ui text-muted hover:bg-sunken hover:text-ink"
               >
-                <span aria-hidden>‹</span> {back.label}
+                <ChevronLeftIcon className="size-5" /> {back.label}
               </a>
               {/* 一课的准备页（切句、译文…）：回去的路旁边仍说清楚是哪一课。 */}
               {lesson && <h1 className="ml-1 min-w-0 truncate text-ui font-semibold">{lesson.title}</h1>}
@@ -186,9 +190,9 @@ export function TopBar({ route }: { route: Route }) {
             <button
               type="button"
               onClick={focus.stop}
-              className="flex min-h-11 items-center gap-1 rounded-ctl border border-line-strong px-3 text-ui text-ink hover:bg-sunken"
+              className="flex min-h-10 items-center gap-1 rounded-full pr-3.5 pl-2.5 text-ui text-ink ring-1 ring-line-strong ring-inset hover:bg-sunken"
             >
-              <span aria-hidden>×</span> 停下
+              <CloseIcon className="size-4" /> 停下
             </button>
           ) : (
             <>
@@ -197,7 +201,7 @@ export function TopBar({ route }: { route: Route }) {
                 href={href({ name: 'settings' })}
                 aria-label="设置"
                 aria-current={route.name === 'settings' ? 'page' : undefined}
-                className={`flex size-11 items-center justify-center rounded-ctl hover:bg-sunken hover:text-ink ${
+                className={`flex size-11 items-center justify-center rounded-full hover:bg-sunken hover:text-ink ${
                   route.name === 'settings' ? 'text-accent' : 'text-muted'
                 }`}
               >

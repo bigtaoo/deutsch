@@ -35,7 +35,7 @@ const statusBarColor = (page: Page) =>
 
 test('四档各自真的改了整页底色，夜间确实比深色暗一档（§12.25）', async ({ page }) => {
   await openApp(page);
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/appearance');
   await expect(page.getByRole('heading', { name: '外观' })).toBeVisible();
 
   await page.getByRole('button', { name: '浅色', exact: true }).click();
@@ -70,7 +70,7 @@ test('四档各自真的改了整页底色，夜间确实比深色暗一档（§
 
 test('夜间在 <body> 存在之前就写好了 —— 冷启动不会先闪一屏浅色（§12.25）', async ({ page }) => {
   await openApp(page);
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/appearance');
   await page.getByRole('button', { name: '夜间', exact: true }).click();
   expect(await themeAttr(page)).toBe('night');
 
@@ -125,7 +125,7 @@ test('「跟随系统」跟着系统外观走；手动选了一档之后就不�
   await expect.poll(() => themeAttr(page)).toBe('light');
 
   // 手动选了夜间之后，太阳出来也不该把人切回浅色
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/appearance');
   await page.getByRole('button', { name: '夜间', exact: true }).click();
   await page.emulateMedia({ colorScheme: 'dark' });
   expect(await themeAttr(page)).toBe('night');

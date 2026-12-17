@@ -24,7 +24,7 @@ test('导出：文件名按日期、内容是标注层全部、缓存层零字�
   await openApp(page);
   await importLesson(page, { title: 'Der deutsche Wald', text: MANUSCRIPT });
 
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/account');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: '导出备份 JSON' }).click(),
@@ -48,7 +48,7 @@ test('导出：文件名按日期、内容是标注层全部、缓存层零字�
 test('导入：先自动落一份防呆备份，再给合并预览，确认之后数据才进库', async ({ page, context }) => {
   await openApp(page);
 
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/account');
   const safety = page.waitForEvent('download');
   await page.locator('input[type="file"][accept="application/json"]').setInputFiles({
     name: 'backup-e2e.json',
@@ -93,7 +93,7 @@ test('导入一份坏 JSON：给一条看得懂的报错，不动已有数据', 
   await openApp(page);
   await importLesson(page, { title: '本来就有的一课', text: MANUSCRIPT });
 
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/account');
   await page.locator('input[type="file"][accept="application/json"]').setInputFiles({
     name: 'kaputt.json',
     mimeType: 'application/json',
@@ -111,7 +111,7 @@ test('往返：导出 → 清空 → 导入，课程与生词都回来了', asyn
   await openApp(page);
   await importBackup(page, sampleBackup());
 
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/account');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: '导出备份 JSON' }).click(),
@@ -129,7 +129,7 @@ test('往返：导出 → 清空 → 导入，课程与生词都回来了', asyn
   await page.goto('/#/lessons');
   await expect(page.getByRole('link', { name: /Der deutsche Wald/ })).toBeVisible();
   // 生词本页不再列旧词条（变更 84），但它们仍在标注层里：再导一次出来，一条不少。
-  await page.goto('/#/settings');
+  await page.goto('/#/settings/account');
   const [again] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: '导出备份 JSON' }).click(),

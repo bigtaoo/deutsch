@@ -58,12 +58,12 @@ test('一课的准备页与导入页收起标签栏，给一条回去的路', as
   await importLesson(page, { title: 'Der deutsche Wald', text: MANUSCRIPT });
 
   await expect(page.locator('nav.fixed.inset-x-0.bottom-0')).toHaveCount(0);
-  // 「‹」是 aria-hidden，所以按可见性找。
-  await expect(page.locator('header a[href$="/listen"]:visible')).toHaveText(/‹\s*通听/);
+  // 返回键：左箭头是图标（§12.30），字是去处。桌面顶栏里同 href 的另一份藏着，所以按可见性找。
+  await expect(page.locator('header a[href$="/listen"]:visible')).toHaveText(/^\s*通听\s*$/);
 
   await page.goto('/#/import');
   await expect(page.locator('nav.fixed.inset-x-0.bottom-0')).toHaveCount(0);
-  await expect(page.locator('header a[href="#/settings"]:visible').first()).toHaveText(/‹\s*设置/);
+  await expect(page.locator('header a[href="#/settings"]:visible').first()).toHaveText(/^\s*设置\s*$/);
 });
 
 test('--bottom-inset 按实测高度算出来，页面内容不会被标签栏压住', async ({ page }) => {
@@ -80,7 +80,7 @@ test('--bottom-inset 按实测高度算出来，页面内容不会被标签栏�
 });
 
 test('页面不横向滚动 —— 窄屏上出现横向滚动条就是有东西溢出了', async ({ page }) => {
-  for (const hash of ['#/', '#/lessons', '#/vocab', '#/drill', '#/record', '#/settings', '#/import']) {
+  for (const hash of ['#/', '#/lessons', '#/vocab', '#/drill', '#/record', '#/settings', '#/settings/account', '#/settings/align', '#/import']) {
     await page.goto(`/${hash}`);
     await expect(page.locator('main')).not.toBeEmpty();
     const overflow = await page.evaluate(
@@ -117,6 +117,10 @@ test('通听页：音频条叠在标签栏上面，留白等于两者之和', as
   const rights = await bar.getByRole('button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right));
   expect(rights.length).toBeGreaterThan(4);
   for (const right of rights) expect(right).toBeLessThanOrEqual(width);
+  // §12.30：窄屏的变速收成一颗轮换键，和播放键坐同一行 —— 四档分段摊开时会被挤到第三行。
+  const play = (await bar.getByRole('button', { name: '播放', exact: true }).boundingBox())!;
+  const rate = (await bar.getByRole('button', { name: /^变速：/ }).boundingBox())!;
+  expect(Math.abs(play.y + play.height / 2 - (rate.y + rate.height / 2))).toBeLessThanOrEqual(2);
   // 两层各自按实测高度取整，所以允许 1px 的取整差。
   await expect
     .poll(async () => Math.abs((await inset(page)) - (tabsBox.height + barBox.height)))

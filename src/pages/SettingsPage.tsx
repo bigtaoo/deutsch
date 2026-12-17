@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { href, type Route } from '@/app/router';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { href, SETTINGS_PAGE_LABELS, type Route, type SettingsPage } from '@/app/router';
+import { ChevronRightIcon } from '@/components/controlIcons';
 import { useSyncStore } from '@/state/useSyncStore';
 import { getStorageEstimate, initStoragePersistence, type StorageEstimateResult, type StoragePersistenceStatus } from '@/db';
 import { buildBackupJson, backupFileName } from '@/backup/export';
@@ -29,7 +30,7 @@ import {
 import { remoteEmissionsAvailable } from '@/align/remoteEmissions';
 import { clearJournal, nextPlanStep, readHistory, type AlignRunRecord } from '@/align/journal';
 import { nativePlatform } from '@/platform/native';
-import { Banner, Button, Chip, Disclosure, FilePicker, Hint, Note, Section } from '@/components/ui';
+import { Banner, Button, Chip, Disclosure, FilePicker, Hint, Note, Section, Segmented } from '@/components/ui';
 import {
   readThemeChoice,
   resolveTheme,
@@ -99,21 +100,16 @@ function AppearanceSection() {
     <Section title="外观">
       {/* 四个按钮平铺而不是下拉：一共就四档，而「换一档看看哪个舒服」这件事要能连点。
           下拉每换一次都要点开、挑、关上三步，在床上单手操作尤其别扭。 */}
-      <div className="flex flex-wrap gap-2">
-        {THEME_CHOICES.map((value) => (
-          <Button
-            key={value}
-            variant={choice === value ? 'primary' : 'secondary'}
-            aria-pressed={choice === value}
-            onClick={() => {
-              setThemeChoice(value);
-              setChoice(value);
-            }}
-          >
-            {THEME_LABELS[value]}
-          </Button>
-        ))}
-      </div>
+      {/* §12.30：跟「盲听 | 看文本」同一种分段控件 —— 四档里只能有一档，本来就是分段的形状。 */}
+      <Segmented
+        label="主题"
+        value={choice}
+        options={THEME_CHOICES.map((value) => ({ value, label: THEME_LABELS[value] }))}
+        onChange={(value) => {
+          setThemeChoice(value);
+          setChoice(value);
+        }}
+      />
       <p className="text-ui text-muted">
         现在是<span className="text-ink">{THEME_LABELS[resolved]}</span>
         {choice === 'system' && `（系统报${systemDark ? '深色' : '浅色'}）`}。
@@ -547,7 +543,9 @@ function ManualBackupSection() {
   );
 }
 
-const COURSE_LINKS: Array<{ route: Route; label: string; note: string }> = [
+type LinkRow = { route: Route; label: string; note: ReactNode; tone?: 'warn' };
+
+const COURSE_LINKS: LinkRow[] = [
   { route: { name: 'lessons' }, label: '课程管理', note: '全部课程、分组、删除' },
   { route: { name: 'sources' }, label: '从 DW 导入', note: '拉列表、回填旧刊、补齐素材' },
   { route: { name: 'import-book' }, label: '导入教材', note: '整本 Transkript + 音频包' },
@@ -555,12 +553,32 @@ const COURSE_LINKS: Array<{ route: Route; label: string; note: string }> = [
   { route: { name: 'cache' }, label: '素材', note: '本机音频用量与清理' },
 ];
 
-const STUDY_LINKS: Array<{ route: Route; label: string; note: string }> = [
-  { route: { name: 'record' }, label: '学习记录', note: '学习时长、连续天数与分享图' },
-];
+/** 一个二级页的入口。标签取 SETTINGS_PAGE_LABELS —— 顶栏标题用的也是它，两处不会说两套话。 */
+function sub(page: SettingsPage, note: ReactNode, tone?: 'warn'): LinkRow {
+  return { route: { name: 'settings', page }, label: SETTINGS_PAGE_LABELS[page], note, tone };
+}
+
+/** 「14:02」或「12月15日」：今天之内只给钟点，更早的只给日期 —— 入口上那行小字只要一眼。 */
+function shortWhen(ms: number): string {
+  const d = new Date(ms);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  return sameDay
+    ? d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
+/** 账号入口那行小字。没登录用 warn —— 这是第一层上唯一一处值得提醒的状态。 */
+function useAccountNote(): { note: string; tone?: 'warn' } {
+  const { status, lastSuccessAt, lastPullAt } = useSyncStore();
+  if (status === 'unconfigured') return { note: '同步未配置 · 可手动导出备份' };
+  if (status !== 'signed-in') return { note: '未登录 · 登录后自动同步', tone: 'warn' };
+  const last = Math.max(lastSuccessAt ?? 0, lastPullAt ?? 0);
+  return { note: last > 0 ? `已登录 · ${shortWhen(last)} 同步过` : '已登录 · 还没同步过' };
+}
 
 /** 一组「去另一页」的行。整行都是热区，右边一个 ›，跟 iOS 设置页的行一个意思。 */
-function LinkSection({ title, links }: { title: string; links: Array<{ route: Route; label: string; note: string }> }) {
+function LinkSection({ title, links }: { title: string; links: LinkRow[] }) {
   return (
     <section aria-label={title} className="overflow-hidden rounded-box border border-line bg-raised">
       <h2 className="px-4 pt-3 pb-1 text-note text-faint">{title}</h2>
@@ -570,11 +588,11 @@ function LinkSection({ title, links }: { title: string; links: Array<{ route: Ro
             <a href={href(link.route)} className="flex min-h-11 items-center gap-3 px-4 py-2.5 hover:bg-sunken">
               <span className="min-w-0 flex-1">
                 <span className="block text-ui text-ink">{link.label}</span>
-                <span className="block text-note text-faint">{link.note}</span>
+                <span className={`block truncate text-note ${link.tone === 'warn' ? 'text-warn' : 'text-faint'}`}>
+                  {link.note}
+                </span>
               </span>
-              <span aria-hidden className="text-faint">
-                ›
-              </span>
+              <ChevronRightIcon className="size-4 shrink-0 text-faint" />
             </a>
           </li>
         ))}
@@ -583,30 +601,76 @@ function LinkSection({ title, links }: { title: string; links: Array<{ route: Ro
   );
 }
 
-export function SettingsPage() {
+/**
+ * 设置的第一层：**只有入口**（§12.31，变更 101）。
+ *
+ * 以前这一页把十一块内容从上到下铺满，手机上要划七八屏，而里面每一块都是低频操作 ——
+ * 来这一页的人永远只为其中一件事。现在每件事一页，第一层每行带一行小字说「现在是什么状态」，
+ * 多数时候看一眼小字就够了，不必点进去。
+ *
+ * 顺序 = 会碰它的频率：课程那几页最常用，诊断类（存储、对齐后端、版本）垫底。
+ */
+function SettingsHome() {
+  const { settings } = useSettingsStore();
+  const account = useAccountNote();
+  const [theme] = useState<ThemeChoice>(() => readThemeChoice());
+  const repeat = settings.shadowingRepeat === 0 ? '跟读手动推进' : `跟读每句 ${settings.shadowingRepeat} 遍`;
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <h1 className="hidden text-title font-semibold sm:block">设置</h1>
+      <LinkSection title="课程" links={COURSE_LINKS} />
+      <LinkSection
+        title="学习"
+        links={[
+          { route: { name: 'record' }, label: '学习记录', note: '学习时长、连续天数与分享图' },
+          sub('study', `${repeat} · 音效${settings.soundEffects ? '开' : '关'}`),
+        ]}
+      />
+      <LinkSection title="账号" links={[sub('account', account.note, account.tone)]} />
+      <LinkSection
+        title="系统"
+        links={[
+          sub('appearance', THEME_LABELS[theme]),
+          sub('dict', '内置词典与预置词库'),
+          sub('align', '模型、后端与最近几次运行'),
+          sub('storage', '本机用量与持久化'),
+          sub('version', '查更新、自检与上报'),
+        ]}
+      />
+    </div>
+  );
+}
+
+/**
+ * 二级页的内容。不另起 h1：除了「账号与备份」，每一页只有一块，块自己的标题就是这一页的标题；
+ * 顶栏左边是「‹ 设置」。账号那一页的三块各有标题，也不缺一个总标题。
+ */
+function SettingsSubPage({ page }: { page: SettingsPage }) {
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      {page === 'study' && <StudySettingsSection />}
+      {page === 'account' && (
+        <>
+          <AccountSection />
+          <ManualBackupSection />
+          <RestoreSection />
+        </>
+      )}
+      {page === 'appearance' && <AppearanceSection />}
+      {page === 'dict' && <DictSection />}
+      {page === 'align' && <AlignBackendSection />}
+      {page === 'storage' && <StorageSection />}
+      {page === 'version' && <VersionSection />}
+    </div>
+  );
+}
+
+export function SettingsPage({ page }: { page?: SettingsPage }) {
   const hydrate = useSyncStore((s) => s.hydrate);
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
-  return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="hidden text-title font-semibold sm:block">设置</h1>
-      {/* 顺序 = 会碰它的频率。诊断（存储用量、对齐后端探测）排在最后 ——
-          它们以前是这一页的头两块，而那两块一年也用不到一次。
-          「课程」「学习」两块是变更 98 从导航上收进来的（§12.28 第 5 条）：
-          三页结构只留每天做的事，导入、来源、素材、记录都到这里来找。 */}
-      <LinkSection title="课程" links={COURSE_LINKS} />
-      <LinkSection title="学习" links={STUDY_LINKS} />
-      <AccountSection />
-      <StudySettingsSection />
-      <ManualBackupSection />
-      <RestoreSection />
-      <DictSection />
-      <AppearanceSection />
-      <StorageSection />
-      <AlignBackendSection />
-      <VersionSection />
-    </div>
-  );
+  return page ? <SettingsSubPage page={page} /> : <SettingsHome />;
 }

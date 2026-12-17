@@ -17,12 +17,16 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
+// §12.30：按钮一律是胶囊。导航（§12.29）先换成了圆角轨道 + 浮起的白片，按钮再留着
+// 0.375rem 的小方角，同一屏上就有两套形状在说「这里能点」。
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent text-accent-ink hover:opacity-90',
-  secondary: 'border border-line-strong bg-raised text-ink hover:bg-sunken',
-  ghost: 'text-muted hover:bg-sunken',
-  danger: 'border border-danger bg-raised text-danger hover:bg-danger-soft',
+  primary: 'bg-accent text-accent-ink shadow-sm hover:opacity-90',
+  secondary: 'bg-raised text-ink ring-1 ring-line-strong ring-inset hover:bg-sunken',
+  ghost: 'text-muted hover:bg-sunken hover:text-ink',
+  danger: 'bg-raised text-danger ring-1 ring-danger ring-inset hover:bg-danger-soft',
 };
+
+const PILL = 'inline-flex items-center justify-center gap-1.5 rounded-full transition-colors active:scale-[0.98]';
 
 export function Button({
   variant = 'secondary',
@@ -32,8 +36,126 @@ export function Button({
   return (
     <button
       {...props}
-      className={`rounded-ctl px-3 py-1.5 text-ui disabled:cursor-not-allowed disabled:opacity-40 ${VARIANTS[variant]} ${className}`}
+      className={`${PILL} min-h-9 px-4 py-1.5 text-ui disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ${VARIANTS[variant]} ${className}`}
     />
+  );
+}
+
+/**
+ * 分段控件（§12.30）：一条 sunken 圆角轨道，选中的那段浮起来成白片。
+ * 和桌面导航（§12.29）是同一个样子 —— 「几档里选一档」在这个应用里只有这一种长相。
+ * 以前是方角边框 + 实心强调色块，一屏上两三组时整页都是深蓝方块。
+ */
+export function Segmented<T extends string | number | boolean>({
+  label,
+  options,
+  value,
+  onChange,
+  disabled = false,
+  size = 'md',
+  className = '',
+}: {
+  label: string;
+  options: ReadonlyArray<{ value: T; label: ReactNode; title?: string }>;
+  value: T;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  /** sm：播放条上的变速这种「旁边还有别的」；md：一行里它就是主角。 */
+  size?: 'sm' | 'md';
+  className?: string;
+}) {
+  const item = size === 'sm' ? 'min-h-8 px-2.5 text-note' : 'min-h-9 px-3.5 text-ui';
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={`inline-flex shrink-0 items-center gap-0.5 rounded-full bg-sunken p-1 ${className}`}
+    >
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={String(o.value)}
+            type="button"
+            title={o.title}
+            disabled={disabled}
+            aria-pressed={on}
+            // 点已经在的那一档什么都不发：「盲听 → 盲听」不该让播放从头再来一次。
+            onClick={() => !on && onChange(o.value)}
+            className={`flex items-center justify-center rounded-full transition-colors disabled:opacity-40 ${item} ${
+              on ? 'bg-raised font-semibold text-ink shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * 开关键：字不变，按下去 / 抬起来（§12.30）。以前是 primary / ghost 两种按钮来回换，
+ * 字也跟着换（「跟随播放」↔「不跟随」）—— 读一个按钮要同时判断颜色和措辞，
+ * 而「不跟随」读起来像一个动作而不是一个状态。
+ */
+export function Toggle({
+  on,
+  onChange,
+  children,
+  className = '',
+  ...props
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      {...props}
+      aria-pressed={on}
+      onClick={() => onChange(!on)}
+      className={`${PILL} min-h-9 px-3.5 text-ui disabled:opacity-40 ${
+        on ? 'bg-accent-soft font-medium text-accent ring-1 ring-accent/30 ring-inset' : 'text-muted ring-1 ring-line ring-inset hover:text-ink'
+      } ${className}`}
+    >
+      <span
+        aria-hidden
+        className={`size-1.5 rounded-full transition-colors ${on ? 'bg-accent' : 'bg-line-strong'}`}
+      />
+      {children}
+    </button>
+  );
+}
+
+/** 只有图标的圆按钮。`label` 必填 —— 它就是这个按钮的名字（读屏、测试都靠它）。 */
+export function IconButton({
+  label,
+  size = 'md',
+  tone = 'ghost',
+  className = '',
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  size?: 'md' | 'lg';
+  tone?: 'ghost' | 'primary';
+}) {
+  const sizes = { md: 'size-11', lg: 'size-12' };
+  const tones = {
+    ghost: 'text-ink hover:bg-sunken',
+    primary: 'bg-accent text-accent-ink shadow-md hover:opacity-90',
+  };
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={props.title ?? label}
+      {...props}
+      className={`${PILL} shrink-0 disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 ${sizes[size]} ${tones[tone]} ${className}`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -214,7 +336,7 @@ export function FilePicker({
 }) {
   return (
     <label
-      className={`inline-flex cursor-pointer items-center rounded-ctl px-3 py-1.5 text-ui ${VARIANTS.secondary}`}
+      className={`${PILL} min-h-9 cursor-pointer px-4 py-1.5 text-ui ${VARIANTS.secondary}`}
     >
       {children}
       <input

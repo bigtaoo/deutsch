@@ -8,6 +8,7 @@ import { href, type LessonTab } from '@/app/router';
 import { useLessonStore } from '@/state/useLessonStore';
 import { translationCoverage } from '@/lesson/translation';
 import { formatBytes, formatTime } from './ui';
+import { MoreIcon } from './controlIcons';
 import type { Lesson } from '@/types/models';
 
 export function LessonMenu({ lesson, tab }: { lesson: Lesson; tab: LessonTab }) {
@@ -49,25 +50,25 @@ export function LessonMenu({ lesson, tab }: { lesson: Lesson; tab: LessonTab }) 
     <details ref={menuRef} className="relative shrink-0">
       <summary
         aria-label="这一课的更多操作"
-        className="flex size-11 cursor-pointer list-none items-center justify-center rounded-ctl text-muted hover:bg-sunken hover:text-ink"
+        className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full text-muted hover:bg-sunken hover:text-ink"
       >
-        <span aria-hidden className="text-title leading-none">
-          ⋯
-        </span>
+        <MoreIcon className="size-5" />
       </summary>
-      <div className="absolute right-0 z-50 mt-1 w-60 overflow-hidden rounded-box border border-line bg-raised shadow-lg">
+      {/* 一张浮起来的卡，里面每一项是一颗圆角块（§12.30），而不是贴边的整行 —— 跟换课那张表同一个手感。 */}
+      <div className="absolute right-0 z-50 mt-1.5 w-64 space-y-0.5 rounded-box border border-line bg-raised p-1.5 shadow-lg">
         {items.map((item) => (
           <a
             key={item.tab}
             href={href({ name: 'lesson', lessonId: lesson.id, tab: item.tab })}
             onClick={close}
-            className={`block px-4 py-3 text-ui hover:bg-sunken ${tab === item.tab ? 'text-accent' : 'text-ink'}`}
+            aria-current={tab === item.tab ? 'page' : undefined}
+            className={`block rounded-ctl px-3 py-2.5 text-ui hover:bg-sunken ${tab === item.tab ? 'bg-accent-soft text-accent' : 'text-ink'}`}
           >
             {item.label}
             <span className="block text-note text-faint">{item.note}</span>
           </a>
         ))}
-        <a href={href({ name: 'cache' })} onClick={close} className="block px-4 py-3 text-ui text-ink hover:bg-sunken">
+        <a href={href({ name: 'cache' })} onClick={close} className="block rounded-ctl px-3 py-2.5 text-ui text-ink hover:bg-sunken">
           素材
           <span className="block text-note text-faint">
             {lesson.audioDuration ? `音频 ${formatTime(lesson.audioDuration, 0)}` : '没有音频'}
