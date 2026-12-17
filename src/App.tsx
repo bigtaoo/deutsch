@@ -17,6 +17,8 @@ import { checkNativeUpdate, notifyNativeAppReady } from '@/platform/nativeUpdate
 import { useAlignStore } from '@/state/useAlignStore';
 import { AlignBar, AlignCrashBanner } from '@/components/AlignBar';
 import { BottomTabs, TopBar, shouldShowBottomTabs } from '@/components/AppNav';
+import { useFocus } from '@/app/focus';
+import { HomePage } from '@/pages/HomePage';
 import { LessonsPage } from '@/pages/LessonsPage';
 import { ImportPage } from '@/pages/ImportPage';
 import { BookImportPage } from '@/pages/BookImportPage';
@@ -31,6 +33,7 @@ import { SettingsPage } from '@/pages/SettingsPage';
 
 function App() {
   const route = useRoute();
+  const focus = useFocus();
   useScrollToTopOnRouteChange(route);
 
   useEffect(() => {
@@ -132,6 +135,7 @@ function App() {
       <main className="app-content mx-auto max-w-4xl space-y-4 px-4 pt-4">
         <AlignCrashBanner />
 
+        {route.name === 'home' && <HomePage />}
         {route.name === 'lessons' && <LessonsPage />}
         {route.name === 'import' && <ImportPage />}
         {route.name === 'import-book' && <BookImportPage />}
@@ -144,7 +148,7 @@ function App() {
         {route.name === 'settings' && <SettingsPage />}
       </main>
 
-      {shouldShowBottomTabs(route) && <BottomTabs route={route} />}
+      {shouldShowBottomTabs(route, !!focus) && <BottomTabs route={route} />}
 
       {/* 自动对齐要跑几分钟，进度必须跟着人走，而不是待在某一页上。 */}
       <AlignBar />

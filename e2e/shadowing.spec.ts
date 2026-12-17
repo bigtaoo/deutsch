@@ -52,7 +52,8 @@ async function seedShadowingLesson(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: TITLE })).toBeVisible();
 }
 
-const recordButton = (page: Page) => page.getByRole('button', { name: /录音中/ });
+// §12.28：录音中的主按钮就叫「读完了」（StepButton），不再是单独一颗「录音中」。
+const recordButton = (page: Page) => page.getByRole('button', { name: '读完了' });
 
 test('原句 → 录音一直录到点「读完了」→ 真的放出了录下的那么长 → 再听原句 → 下一句（FR-6.8）', async ({ page }) => {
   await trackMicStreams(page);
@@ -100,7 +101,7 @@ test('停止之后麦克风真的还回去了：音轨全部 ended（FR-6.8）',
     );
   expect(await live()).toBe(1);
 
-  await page.getByRole('main').getByRole('button', { name: '停止', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: /停下/ }).click(); // §12.28：停下在顶栏
   await expect(page.getByRole('button', { name: '开始跟读' })).toBeVisible();
   expect(await live()).toBe(0);
 });
@@ -224,7 +225,7 @@ test('换了几句之后刷新页面：按钮是「继续跟读」，而且从�
   await expect(page.getByText('第 3 句', { exact: true })).toBeVisible();
 
   // 「从头开始」之后再刷新，就该回到「开始跟读」
-  await page.getByRole('main').getByRole('button', { name: '停止', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: /停下/ }).click(); // §12.28：停下在顶栏
   await page.getByRole('button', { name: '从头开始' }).click();
   await expect(page.getByText('第 1 句')).toBeVisible();
 });
@@ -251,6 +252,9 @@ test('手机上换句之后当前句自己回到屏幕中间，不用人去滚�
       return Math.round(Math.abs(rect.top + rect.height / 2 - usable / 2));
     });
 
+  // 三页结构（§12.28）之后这一屏上方几乎没别的东西了，滚到顶卡片本来就在中间附近 ——
+  // 先把「跟读设置」展开，把卡片挤下去，才有「偏出去」可测。
+  await page.locator('summary', { hasText: '练全部' }).click();
   await page.getByRole('button', { name: '开始跟读' }).click();
   // 前置条件：横幅真的在、底部真的被占掉了一截 —— 不然这条用例在本机上又是空的。
   await expect(page.getByText('自动对齐失败').first()).toBeVisible();
@@ -262,7 +266,7 @@ test('手机上换句之后当前句自己回到屏幕中间，不用人去滚�
     )
     .toBeGreaterThan(60);
 
-  // 滚到顶 —— 正是他说的那个处境：这一屏上半截全是标题和按钮，句子被挤到下面去了。
+  // 滚到顶 —— 正是他说的那个处境：这一屏上半截全是设置和按钮，句子被挤到下面去了。
   // 开练那一下本身会滚一次（平滑），所以这里**轮询到真的偏出去了**再往下走：
   // 一次性断言会在那次滚动还没落定时随机红（并行跑满 worker 时真的红过）。
   await expect

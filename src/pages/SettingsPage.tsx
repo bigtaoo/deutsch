@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { href, type Route } from '@/app/router';
 import { useSyncStore } from '@/state/useSyncStore';
 import { getStorageEstimate, initStoragePersistence, type StorageEstimateResult, type StoragePersistenceStatus } from '@/db';
 import { buildBackupJson, backupFileName } from '@/backup/export';
@@ -546,6 +547,42 @@ function ManualBackupSection() {
   );
 }
 
+const COURSE_LINKS: Array<{ route: Route; label: string; note: string }> = [
+  { route: { name: 'lessons' }, label: '课程管理', note: '全部课程、分组、删除' },
+  { route: { name: 'sources' }, label: '从 DW 导入', note: '拉列表、回填旧刊、补齐素材' },
+  { route: { name: 'import-book' }, label: '导入教材', note: '整本 Transkript + 音频包' },
+  { route: { name: 'import' }, label: '手动导入', note: '粘贴文稿 + 选一个本地音频' },
+  { route: { name: 'cache' }, label: '素材', note: '本机音频用量与清理' },
+];
+
+const STUDY_LINKS: Array<{ route: Route; label: string; note: string }> = [
+  { route: { name: 'record' }, label: '学习记录', note: '学习时长、连续天数与分享图' },
+];
+
+/** 一组「去另一页」的行。整行都是热区，右边一个 ›，跟 iOS 设置页的行一个意思。 */
+function LinkSection({ title, links }: { title: string; links: Array<{ route: Route; label: string; note: string }> }) {
+  return (
+    <section aria-label={title} className="overflow-hidden rounded-box border border-line bg-raised">
+      <h2 className="px-4 pt-3 pb-1 text-note text-faint">{title}</h2>
+      <ul>
+        {links.map((link) => (
+          <li key={link.label} className="border-t border-line first:border-t-0">
+            <a href={href(link.route)} className="flex min-h-11 items-center gap-3 px-4 py-2.5 hover:bg-sunken">
+              <span className="min-w-0 flex-1">
+                <span className="block text-ui text-ink">{link.label}</span>
+                <span className="block text-note text-faint">{link.note}</span>
+              </span>
+              <span aria-hidden className="text-faint">
+                ›
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const hydrate = useSyncStore((s) => s.hydrate);
   useEffect(() => {
@@ -556,7 +593,11 @@ export function SettingsPage() {
     <div className="mx-auto max-w-2xl space-y-4">
       <h1 className="hidden text-title font-semibold sm:block">设置</h1>
       {/* 顺序 = 会碰它的频率。诊断（存储用量、对齐后端探测）排在最后 ——
-          它们以前是这一页的头两块，而那两块一年也用不到一次。 */}
+          它们以前是这一页的头两块，而那两块一年也用不到一次。
+          「课程」「学习」两块是变更 98 从导航上收进来的（§12.28 第 5 条）：
+          三页结构只留每天做的事，导入、来源、素材、记录都到这里来找。 */}
+      <LinkSection title="课程" links={COURSE_LINKS} />
+      <LinkSection title="学习" links={STUDY_LINKS} />
       <AccountSection />
       <StudySettingsSection />
       <ManualBackupSection />

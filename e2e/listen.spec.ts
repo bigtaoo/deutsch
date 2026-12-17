@@ -32,9 +32,9 @@ async function seedTimedLesson(page: import('@playwright/test').Page): Promise<s
   return lessonId;
 }
 
-/** 展开文本、播一下、等到真的有词亮起来，然后**立刻暂停** —— 暂停之后高亮停在原地，可以从容断言。 */
+/** 切到「看文本」、播一下、等到真的有词亮起来，然后**立刻暂停** —— 暂停之后高亮停在原地，可以从容断言。 */
 async function playUntilHighlighted(page: import('@playwright/test').Page): Promise<void> {
-  await page.getByRole('button', { name: '展开文本' }).click();
+  await page.getByRole('button', { name: '看文本' }).click();
   await page.getByRole('button', { name: '播放', exact: true }).click();
   await expect(page.locator('[data-active]')).toHaveCount(1);
   await page.getByRole('button', { name: '暂停', exact: true }).click();
@@ -67,7 +67,7 @@ test('播放时当前词真的高亮：它的底色算出来跟当前行不是�
 
 test('点一个词从那一句开始播（FR-5.3）', async ({ page }) => {
   await seedTimedLesson(page);
-  await page.getByRole('button', { name: '展开文本' }).click();
+  await page.getByRole('button', { name: '看文本' }).click();
 
   // 第三句的 Herbst —— 挑一个离开头足够远的词，跳过去了才说明真的 seek 了。
   await page.getByText('Herbst', { exact: true }).click();
@@ -90,7 +90,7 @@ test('没有时间戳的课不假装高亮，而是说清楚为什么（FR-5.2�
   const lessonId = new URL(page.url()).hash.match(/#\/lesson\/([^/]+)\//)![1];
 
   await page.goto(`/#/lesson/${lessonId}/listen`);
-  await page.getByRole('button', { name: '展开文本' }).click();
+  await page.getByRole('button', { name: '看文本' }).click();
   await expect(page.getByText('这一课还没对齐过')).toBeVisible();
 
   await page.getByRole('button', { name: '播放', exact: true }).click();
@@ -102,7 +102,7 @@ test('跟随播放遇到比框还高的段落：行首在框里，不是只看�
   // iPhone 13 的视口：框是 60vh ≈ 506px
   await page.setViewportSize({ width: 390, height: 844 });
   await seedTimedLesson(page);
-  await page.getByRole('button', { name: '展开文本' }).click();
+  await page.getByRole('button', { name: '看文本' }).click();
 
   // 把第三句撑成一大段（教材那种一段一行的课）：字号放大到这一行比框高还高
   await page.addStyleTag({ content: 'ol > li:nth-child(3) { font-size: 90px; line-height: 1.2; }' });
@@ -139,7 +139,7 @@ test('跟随播放遇到比框还高的段落：行首在框里，不是只看�
 test('点了播放，整页自己往上推，文本框顶到导航下面（变更 79）', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seedTimedLesson(page);
-  await page.getByRole('button', { name: '展开文本' }).click();
+  await page.getByRole('button', { name: '看文本' }).click();
   // 夹具只有几句，框撑不满 60vh、页面短到滚不动；真实的一课几十句，框总是顶满的。
   await page.addStyleTag({ content: 'ol > li { font-size: 40px; }' });
   await page.evaluate(() => window.scrollTo(0, 0));

@@ -20,6 +20,7 @@ import { PLAYBACK_RATES, RateSwitch } from '@/components/AudioBar';
 import { Banner, Button, Card, Disclosure, EmptyState, Hint, field } from '@/components/ui';
 import { keepCentered } from '@/components/keepCentered';
 import { useBottomInset } from '@/components/bottomLayer';
+import { setFocus } from '@/app/focus';
 import type { Lesson, LessonCache } from '@/types/models';
 
 export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | undefined }) {
@@ -79,6 +80,8 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
     setMicOpen(false);
     flushRef.current();
   };
+  const stopAllRef = useRef(stopAll);
+  stopAllRef.current = stopAll;
 
   useEffect(() => machine.subscribe(setState), [machine]);
   useEffect(
@@ -182,6 +185,14 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
   const cardRef = useRef<HTMLDivElement>(null);
   const running = state.phase !== 'idle';
   const bottomInset = useBottomInset();
+
+  // §12.28：跟读一开始就进「专注」—— 底部标签栏让位，顶栏只剩「× 停下」。
+  // 停下来、离开这一页都要把它交回去，否则别的页面上标签栏也会一直不见。
+  useEffect(() => {
+    if (!running) return;
+    setFocus({ stop: () => stopAllRef.current() });
+    return () => setFocus(null);
+  }, [running]);
   useEffect(() => {
     if (!running) return;
     // 等这一帧画完再量 —— 卡片的高度跟着句子长短变，换句那一刻量的是上一句的尺寸。
@@ -242,8 +253,10 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
       if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return;
       switch (e.key) {
         case ' ': e.preventDefault(); machine.replay(); break;
-        // FR-6.8：桌面上手在键盘上，读完一句去点鼠标太别扭。
-        case 'Enter': if (state.recording) { e.preventDefault(); machine.finishTake(); } break;
+        // 主按钮（§12.28）：录音时就是「读完了」（FR-6.8：桌面上手在键盘上，读完一句去点鼠标太别扭），
+        // 其余几步是「跳过这一步」。
+        case 'Enter': if (state.phase !== 'idle') { e.preventDefault(); machine.skip(); } break;
+        case 'Escape': if (state.phase !== 'idle') { e.preventDefault(); stopAll(); } break;
         case 'ArrowRight': e.preventDefault(); machine.next(); break;
         case 'ArrowLeft': e.preventDefault(); machine.previous(); break;
         case 'd': case 'D': e.preventDefault(); toggleDifficult(currentSentenceIndex); break;
@@ -343,47 +356,52 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
           sentenceIndex={currentSentenceIndex}
           displayNumber={currentSentenceIndex !== null ? numbers.get(currentSentenceIndex) : undefined}
           showTranslation={translated && settings.showTranslation}
-          onFinishTake={() => machine.finishTake()}
+          echoOn={echoOn && micOpen}
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {state.phase === 'idle' ? (
-          <>
-            {/* FR-6.11：接着上次练。不自动续播 —— iOS 上没有手势就起不了播，
-                按钮上写明从第几句开始，比「打开就响」更容易看懂。 */}
-            <Button
-              variant="primary"
-              disabled={audio.status !== 'ready'}
-              onClick={() => start(canResume ? resumePosition : 0)}
-            >
-              {canResume
-                ? `继续跟读（第 ${savedIndex !== null ? (numbers.get(savedIndex) ?? '—') : '—'} 句）`
-                : '开始跟读'}
-            </Button>
-            {canResume && (
-              <Button disabled={audio.status !== 'ready'} onClick={restart}>
-                从头开始
-              </Button>
-            )}
-          </>
-        ) : (
-          <Button variant="primary" onClick={stopAll}>
-            停止
+      {/*
+        §12.28：**一个主按钮，字跟着步骤走**。跟读时手和眼睛都在句子上，
+        一排七八个按钮要先找、再点；这里只问一件事 ——「这一步我好了，往下走」。
+        停下在顶栏（「× 停下」，或 Esc），不跟主按钮挤在一起：误按的代价太不一样。
+      */}
+      {state.phase === 'idle' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {/* FR-6.11：接着上次练。不自动续播 —— iOS 上没有手势就起不了播，
+              按钮上写明从第几句开始，比「打开就响」更容易看懂。 */}
+          <Button
+            variant="primary"
+            className="min-h-12 flex-1 sm:flex-none"
+            disabled={audio.status !== 'ready'}
+            onClick={() => start(canResume ? resumePosition : 0)}
+          >
+            {canResume
+              ? `继续跟读（第 ${savedIndex !== null ? (numbers.get(savedIndex) ?? '—') : '—'} 句）`
+              : '开始跟读'}
           </Button>
-        )}
-        <Button onClick={() => machine.previous()}>← 上一句</Button>
-        <Button onClick={() => machine.replay()}>重播 (Space)</Button>
-        <Button onClick={() => machine.next()}>下一句 →</Button>
+          {canResume && (
+            <Button disabled={audio.status !== 'ready'} onClick={restart}>
+              从头开始
+            </Button>
+          )}
+        </div>
+      ) : (
+        <StepButton state={state} onSkip={() => machine.skip()} />
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="ghost" onClick={() => machine.previous()}>← 上一句</Button>
+        <Button variant="ghost" onClick={() => machine.replay()}>重播</Button>
+        <Button variant="ghost" onClick={() => machine.next()}>下一句 →</Button>
         <Button
           variant={
             currentSentenceIndex !== null && lesson.sentences[currentSentenceIndex]?.markedDifficult
               ? 'primary'
-              : 'secondary'
+              : 'ghost'
           }
           onClick={() => toggleDifficult(currentSentenceIndex)}
         >
-          标记困难 (D)
+          标困难
         </Button>
         <RateSwitch
           rate={settings.playbackRate}
@@ -400,7 +418,7 @@ export function ShadowingTab({ lesson }: { lesson: Lesson; cache: LessonCache | 
       </div>
 
       <Hint>
-        队列 {queue.length} 句 · Space 重播 · ←/→ 换句 · D 标困难 · +/- 变速{echoOn ? ' · Enter 读完了' : ''}。
+        队列 {queue.length} 句 · Enter 主按钮 · Space 重播 · ←/→ 换句 · D 标困难 · +/- 变速 · Esc 停下。
         变速即时生效，不重启当前句。
       </Hint>
     </div>
@@ -414,7 +432,7 @@ function CurrentSentenceCard({
   sentenceIndex,
   displayNumber,
   showTranslation,
-  onFinishTake,
+  echoOn,
 }: {
   lesson: Lesson;
   karaoke: KaraokeLine[];
@@ -422,7 +440,7 @@ function CurrentSentenceCard({
   sentenceIndex: number | null;
   displayNumber: number | undefined;
   showTranslation: boolean;
-  onFinishTake: () => void;
+  echoOn: boolean;
 }) {
   const sentence = sentenceIndex !== null ? lesson.sentences[sentenceIndex] : undefined;
   const line = sentence ? karaoke.find((l) => l.index === sentence.index) : undefined;
@@ -434,6 +452,7 @@ function CurrentSentenceCard({
 
   return (
     <Card className="space-y-3 p-6">
+      {state.phase !== 'idle' && <StepIndicator phase={state.phase} echoOn={echoOn} />}
       {sentence ? (
         <>
           <div className="flex items-baseline gap-3">
@@ -467,7 +486,7 @@ function CurrentSentenceCard({
         <p className="text-faint">按「开始跟读」进入循环。</p>
       )}
 
-      {state.recording ? <RecordingButton onFinish={onFinishTake} /> : <GapCountdown state={state} />}
+      {state.recording ? <RecordingNote /> : <GapCountdown state={state} />}
     </Card>
   );
 }
@@ -511,23 +530,88 @@ function KaraokeSentence({
 }
 
 /**
- * FR-6.8：录音那一遍没有倒计时，只有这一个按钮 —— 念完了点它（或按 Enter）就开始回放。
- * 按钮本身在「呼吸」，一眼就知道现在是在录。
+ * §12.28：这一句走到第几步。四步是「听原句 → 跟着读 → 听自己 → 再听原句」，
+ * 没开录音回放时只有前两步 —— 后两步根本不会发生，摆出来只会让人等一个不来的步骤。
+ * 换句那一秒（break）哪一步都不亮：上一句走完了，下一句还没开口。
  */
-function RecordingButton({ onFinish }: { onFinish: () => void }) {
+const STEPS = ['听原句', '跟着读', '听自己', '再听原句'] as const;
+const STEP_OF: Partial<Record<ShadowingState['phase'], number>> = { playing: 0, gap: 1, echo: 2, reprise: 3 };
+
+function StepIndicator({ phase, echoOn }: { phase: ShadowingState['phase']; echoOn: boolean }) {
+  const steps = echoOn ? STEPS : STEPS.slice(0, 2);
+  const at = STEP_OF[phase] ?? -1;
   return (
-    <button
-      type="button"
-      onClick={onFinish}
-      className="flex min-h-11 w-full items-center justify-center gap-3 rounded-ctl border border-danger bg-danger-soft px-4 py-3 text-ui text-danger"
-    >
-      <span className="relative flex h-3 w-3">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-60" />
-        <span className="relative inline-flex h-3 w-3 rounded-full bg-danger" />
-      </span>
-      录音中 —— 跟读完点这里（Enter）听自己
-    </button>
+    <ol aria-label="这一句的步骤" className="flex flex-wrap items-center gap-1 text-note">
+      {steps.map((step, i) => (
+        <li key={step} className="flex items-center gap-1">
+          {i > 0 && (
+            <span aria-hidden className="text-faint">
+              →
+            </span>
+          )}
+          <span
+            aria-current={i === at ? 'step' : undefined}
+            className={
+              i === at
+                ? 'rounded-ctl bg-accent px-2 py-0.5 font-medium text-accent-ink'
+                : i < at
+                  ? 'px-2 py-0.5 text-muted'
+                  : 'px-2 py-0.5 text-faint'
+            }
+          >
+            {step}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
+}
+
+/** 主按钮在每一步上写什么。每一步「跳过」之后怎么接，见 ShadowingMachine.skip()。 */
+export function stepButtonLabel(state: Pick<ShadowingState, 'phase' | 'recording'>): string {
+  switch (state.phase) {
+    case 'playing':
+      return '跳过，直接读';
+    case 'gap':
+      return state.recording ? '读完了' : '跳过';
+    case 'break':
+      return '下一句';
+    default:
+      return '跳过';
+  }
+}
+
+/**
+ * 跟读中的那一个主按钮。录音时它换成红色并「呼吸」——
+ * 一眼就知道现在在录，也知道念完了点哪里（FR-6.8）。
+ */
+function StepButton({ state, onSkip }: { state: ShadowingState; onSkip: () => void }) {
+  const label = stepButtonLabel(state);
+  if (state.recording) {
+    return (
+      <button
+        type="button"
+        onClick={onSkip}
+        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-ctl border border-danger bg-danger-soft px-4 py-3 text-ui font-medium text-danger"
+      >
+        <span aria-hidden className="relative flex h-3 w-3">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-60" />
+          <span className="relative inline-flex h-3 w-3 rounded-full bg-danger" />
+        </span>
+        {label}
+      </button>
+    );
+  }
+  return (
+    <Button variant="primary" className="min-h-12 w-full" onClick={onSkip}>
+      {label}
+    </Button>
+  );
+}
+
+/** 录音那一遍没有倒计时（FR-6.8）：只说一句现在在录、念完了怎么收尾。 */
+function RecordingNote() {
+  return <p className="text-note text-danger">录音中 —— 跟读完点「读完了」（Enter）听自己</p>;
 }
 
 /** FR-6.6：静默间隔要有看得见的倒计时 —— 让人知道该开口了。用 rAF 自己画，机器不逐帧发状态。 */

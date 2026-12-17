@@ -72,13 +72,17 @@ export function useAudioTime({
   enabled = true,
   quantizeMs = 0,
 }: { enabled?: boolean; quantizeMs?: number } = {}): number {
-  const [time, setTime] = useState(0);
+  const [time, setTime] = useState(() => audioPlayer.currentTime);
   useEffect(() => {
     if (!enabled) return;
+    // 一打开先读一次现在的位置：暂停着的时候不会有推送，而 §12.28 之后「盲听 → 看文本」
+    // 是常用的那一下 —— 不读的话高亮停在第 1 句第 1 个词，直到下一次按播放。
+    const quantize = (t: number) => (quantizeMs <= 0 ? t : Math.floor(t / (quantizeMs / 1000)) * (quantizeMs / 1000));
+    setTime(quantize(audioPlayer.currentTime));
     if (quantizeMs <= 0) return audioPlayer.subscribe(setTime);
     const step = quantizeMs / 1000;
     return audioPlayer.subscribe((t) => {
-      const q = Math.floor(t / step) * step;
+      const q = quantize(t);
       // 返回 prev 就是「没变」：React 认出同一个值，这一帧不重渲染。
       setTime((prev) => (Math.abs(prev - q) < step / 2 ? prev : q));
     });

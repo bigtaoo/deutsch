@@ -1,4 +1,8 @@
-// FR-5 通听：全篇连续播放，文本默认折叠。
+// FR-5 通听：全篇连续播放，默认盲听（§12.28，变更 98）。
+//
+// 盲听不是「什么都不显示」：大字的「第 N 句 / 共 M 句」+ 一条句子进度条（听过的、正在听的、
+// 还没听的），点一格就从那一句开始。人知道自己在哪儿，但看不到字 —— 文本仍然要
+// 主动切到「看文本」才出来。这一档**按句订阅**播放位置：句子不换就不重渲染。
 //
 // FR-5.2 的关键是**不做假装的伪同步**：只有真的有时间戳的句子会随进度高亮，
 // 其余保持中性。按字数估算位置的「伪同步」会让人误以为对齐已经做过了。
@@ -21,6 +25,7 @@ import { useLessonAudio, useAudioPlaying, useAudioTime } from '@/audio/useLesson
 import { audioPlayer } from '@/audio/player';
 import { flaggedByConfidence, toggleTimingChecked } from '@/align/apply';
 import { activeAt, buildKaraoke, type KaraokeLine } from '@/lesson/karaoke';
+import { nextLineStart, prevLineStart, useActiveLine } from './blindListen';
 import { displayNumbers } from '@/lesson/sentences';
 import { SpeakerMark } from '@/components/SpeakerPicker';
 import { hasTranslations } from '@/lesson/translation';
@@ -211,14 +216,25 @@ export function ListenTab({ lesson }: { lesson: Lesson; cache: LessonCache | und
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          onClick={() => {
-            restart();
-            setExpanded((v) => !v);
-          }}
-        >
-          {expanded ? '折叠文本' : '展开文本'}
-        </Button>
+        {/* 盲听 | 看文本（§12.28）。一个分段开关而不是一个「展开」键：两档是平级的两种听法，
+            而且当前在哪一档要一眼看得出来。 */}
+        <div role="group" aria-label="听法" className="flex shrink-0 overflow-hidden rounded-ctl border border-line-strong">
+          {([false, true] as const).map((v) => (
+            <button
+              key={String(v)}
+              type="button"
+              aria-pressed={expanded === v}
+              onClick={() => {
+                if (expanded === v) return;
+                restart();
+                setExpanded(v);
+              }}
+              className={`min-h-11 px-3 text-ui ${expanded === v ? 'bg-accent text-accent-ink' : 'text-muted hover:bg-sunken'}`}
+            >
+              {v ? '看文本' : '盲听'}
+            </button>
+          ))}
+        </div>
         {/*
           §12.26：低置信句不再在课程页头部挂一段三行的黄字，而是这里一个可点的小字。
           点下去展开文本并滚到第一条 —— 「怎么办」只剩一下。
@@ -260,9 +276,11 @@ export function ListenTab({ lesson }: { lesson: Lesson; cache: LessonCache | und
             <Hint>点任意一个词从那里开始播。</Hint>
           </>
         ) : (
-          showHint && <Hint>先不看文本听一遍。文本默认折叠不是为了省地方，是为了逼自己先用耳朵。</Hint>
+          showHint && <Hint>先不看文本听一遍。默认盲听不是为了省地方，是为了逼自己先用耳朵。</Hint>
         )}
       </div>
+
+      {!expanded && <BlindView lines={lines} numbers={numbers} />}
 
       {/*
         措辞刻意不跟头部那行（「这一课还没有时间戳」）一字不差 —— 两处说同一句话正是
@@ -336,8 +354,58 @@ export function ListenTab({ lesson }: { lesson: Lesson; cache: LessonCache | und
         rate={settings.playbackRate}
         onRateChange={(rate) => void update({ playbackRate: rate })}
         loop
+        onPrev={() => void audioPlayer.play(prevLineStart(lines, audioPlayer.currentTime))}
+        onNext={() => {
+          const to = nextLineStart(lines, audioPlayer.currentTime);
+          if (to !== null) void audioPlayer.play(to);
+        }}
       />
     </div>
+  );
+}
+
+/**
+ * 盲听那一档（§12.28）：第几句 + 句子进度条。只订阅「当前是哪一句」，句子不换不重渲染。
+ * 没对齐过的课没有句子边界可画 —— 那时只说一句为什么，不画一条假的进度。
+ */
+function BlindView({ lines, numbers }: { lines: KaraokeLine[]; numbers: Map<number, number> }) {
+  const playable = useMemo(() => lines.filter((l) => l.range && !l.excluded), [lines]);
+  const current = useActiveLine(lines);
+  if (playable.length === 0) {
+    return <Hint>这一课还没对齐过，盲听时没有句子进度可看 —— 去「⋯ → 对齐」对一次。</Hint>;
+  }
+  const at = current === null ? -1 : playable.findIndex((l) => l.index === current);
+  const shown = at >= 0 ? (numbers.get(playable[at].index) ?? at + 1) : null;
+
+  return (
+    <section aria-label="盲听进度" className="space-y-4 rounded-box border border-line bg-raised px-4 py-6">
+      <p className="text-center">
+        <span className="tnum text-word font-semibold text-ink" data-testid="blind-current">
+          {shown === null ? '—' : `第 ${shown} 句`}
+        </span>
+        <span className="tnum mt-1 block text-note text-muted">共 {playable.length} 句</span>
+      </p>
+      {/* 一格一句。听过的 accent、正在听的 warn、没听的 line-strong；点一格从那句开始播。
+          格子很窄，所以热区靠整条的高度（h-11）而不是格子本身的宽度。 */}
+      <div className="flex h-11 items-center gap-px">
+        {playable.map((line, i) => (
+          <button
+            key={line.index}
+            type="button"
+            aria-label={`从第 ${numbers.get(line.index) ?? i + 1} 句开始播`}
+            aria-current={i === at ? 'step' : undefined}
+            onClick={() => void audioPlayer.play(line.range!.start)}
+            className="flex h-full min-h-0 min-w-0 flex-1 items-center px-0"
+          >
+            <span
+              className={`block h-2 w-full rounded-full ${
+                i === at ? 'h-3 bg-warn' : i < at ? 'bg-accent' : 'bg-line-strong'
+              }`}
+            />
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

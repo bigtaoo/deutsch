@@ -16,10 +16,15 @@ export async function openApp(page: Page): Promise<void> {
   await expect(page.getByText('加载中…')).toHaveCount(0, { timeout: 15_000 });
 }
 
-/** 走顶部抽屉去一个管道页（来源 / 素材 / 记录 / 设置）。 */
-export async function openDrawerPage(page: Page, label: string): Promise<void> {
-  await page.getByLabel('更多').click();
-  await page.getByRole('link', { name: new RegExp(`^${label}`) }).click();
+/**
+ * 走顶栏齿轮去设置，再从「课程」「学习」两块里点进一页（§12.28 第 5 条：
+ * 导入、来源、素材、记录都收进了设置）。`label` 传 '设置' 就停在设置页。
+ */
+export async function openSettingsPage(page: Page, label: string): Promise<void> {
+  await page.locator('header').getByRole('link', { name: '设置', exact: true }).click();
+  await expect(page).toHaveURL(/#\/settings$/);
+  if (label === '设置') return;
+  await page.getByRole('main').getByRole('link', { name: new RegExp(`^${label}`) }).click();
 }
 
 /**

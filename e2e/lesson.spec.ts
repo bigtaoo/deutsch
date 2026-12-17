@@ -97,14 +97,13 @@ test('一课的两个 tab 都进得去，缺前提时说清缺什么', async ({ 
   }
 });
 
-test('切句与译文收在「⋯」里，不占 tab 条', async ({ page }) => {
+test('切句与译文收在顶栏的「⋯」里，导航上只有三个活动', async ({ page }) => {
   await openApp(page);
   await importLesson(page, { title: TITLE, text: MANUSCRIPT });
   const lessonUrl = new URL(page.url()).hash.replace('/sentences', '');
   await page.goto(`/${lessonUrl}/listen`);
 
-  const tabs = page.locator('nav.border-b a');
-  await expect(tabs).toHaveText(['通听', '跟读']);
+  await expect(page.locator('header nav a')).toHaveText([/^通听/, /^跟读/, /^单词/]);
 
   await page.getByLabel('这一课的更多操作').click();
   await expect(page.getByRole('link', { name: /^切句/ })).toBeVisible();

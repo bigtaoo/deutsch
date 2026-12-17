@@ -5,6 +5,9 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 export type Route =
+  /** 空 hash：落到「当前这一课」的通听（§12.28 第 1 条）；一课都没有时是空状态。 */
+  | { name: 'home' }
+  /** 课程管理（§12.28：从设置进，不再是首页）。 */
   | { name: 'lessons' }
   | { name: 'import' }
   | { name: 'import-book' }
@@ -57,6 +60,7 @@ function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   switch (parts[0]) {
     case undefined:
+      return { name: 'home' };
     case 'lessons':
       return { name: 'lessons' };
     case 'import':
@@ -87,12 +91,15 @@ function parse(hash: string): Route {
       };
     }
     default:
-      return { name: 'lessons' };
+      // 不认识的路径落回首页（= 当前这一课），不落到课程管理 —— 那是低频页。
+      return { name: 'home' };
   }
 }
 
 export function href(route: Route): string {
   switch (route.name) {
+    case 'home':
+      return '#/';
     case 'lessons':
       return '#/lessons';
     case 'lesson':

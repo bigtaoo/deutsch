@@ -27,9 +27,9 @@ afterEach(() => {
 });
 
 describe('解析', () => {
-  it('空 hash 落到课程列表 —— 打开应用第一眼是「今天练哪课」', () => {
-    expect(routeAt('')).toEqual({ name: 'lessons' });
-    expect(routeAt('#/')).toEqual({ name: 'lessons' });
+  it('空 hash 落到首页 —— 首页再转到「当前这一课」（§12.28），课程管理要明说 #/lessons', () => {
+    expect(routeAt('')).toEqual({ name: 'home' });
+    expect(routeAt('#/')).toEqual({ name: 'home' });
   });
 
   it('每个单页路由都认得', () => {
@@ -67,8 +67,8 @@ describe('解析', () => {
     expect(routeAt('#/lesson/abc/annotate')).toMatchObject({ tab: DEFAULT_LESSON_TAB });
   });
 
-  it('认不出的路由退回课程列表', () => {
-    expect(routeAt('#/keine-ahnung')).toEqual({ name: 'lessons' });
+  it('认不出的路由退回首页（= 当前这一课），不退回低频的课程管理', () => {
+    expect(routeAt('#/keine-ahnung')).toEqual({ name: 'home' });
   });
 
   it('多余的斜杠不影响解析 —— 手打地址和拼接出来的地址都得认', () => {
@@ -93,6 +93,7 @@ describe('解析', () => {
 describe('生成', () => {
   it('每个路由 href 出来再解析回去还是它自己', () => {
     const routes: Route[] = [
+      { name: 'home' },
       { name: 'lessons' },
       { name: 'import' },
       { name: 'sources' },

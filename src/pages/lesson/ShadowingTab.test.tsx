@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useState } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { ShadowingTab } from './ShadowingTab';
+import { ShadowingTab, stepButtonLabel } from './ShadowingTab';
 import { useBottomLayer } from '@/components/bottomLayer';
 import { useLessonStore } from '@/state/useLessonStore';
 import { audioPlayer } from '@/audio/player';
@@ -488,5 +488,25 @@ describe('ShadowingTab — 设置收进折叠块（变更 94 / §12.27）', () =
     const summary = document.querySelector('summary')!;
     expect(summary.textContent).toContain('手动推进');
     expect(summary.textContent).not.toContain('每句 0 遍');
+  });
+});
+
+describe('stepButtonLabel — 一个主按钮，字跟着这一步走（§12.28）', () => {
+  it('原句在响：跳过，直接读', () => {
+    expect(stepButtonLabel({ phase: 'playing', recording: false })).toBe('跳过，直接读');
+  });
+
+  it('跟读空档：在录音就是「读完了」，没录音就是「跳过」', () => {
+    expect(stepButtonLabel({ phase: 'gap', recording: true })).toBe('读完了');
+    expect(stepButtonLabel({ phase: 'gap', recording: false })).toBe('跳过');
+  });
+
+  it('换句前那一口气：下一句', () => {
+    expect(stepButtonLabel({ phase: 'break', recording: false })).toBe('下一句');
+  });
+
+  it('听自己 / 再听原句：跳过', () => {
+    expect(stepButtonLabel({ phase: 'echo', recording: false })).toBe('跳过');
+    expect(stepButtonLabel({ phase: 'reprise', recording: false })).toBe('跳过');
   });
 });

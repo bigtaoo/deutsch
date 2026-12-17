@@ -70,6 +70,10 @@
   --text-word: 1.75rem;          /* 28px 复习卡背那一个词 */
   --text-word--line-height: 1.2;
 
+  /* 德语正文用衬线（§12.28，变更 98）：德语是这个应用唯一的主角，换一副字体让它一眼
+     从界面文字里分出来。只用系统自带的字体，不加载 web font —— 离线、原生壳都一样。 */
+  --font-de: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+
   /* ── 圆角两档（§12.5）──
      之前是 `rounded`(4px) 50 处、`rounded-lg`(8px) 25 处，没有任何规则区分。
      现在：控件用 ctl，容器用 box。 */
@@ -257,4 +261,12 @@ input[type="radio"],
 input[type="range"],
 progress {
   accent-color: var(--color-accent);
+}
+
+/* text-de 同时带上衬线字族（§12.28）。放在 utilities 层里，跟 text-de 本身同一层：
+   别处的字族工具类不会跟它同时出现在一个元素上。 */
+@layer utilities {
+  .text-de {
+    font-family: var(--font-de);
+  }
 }

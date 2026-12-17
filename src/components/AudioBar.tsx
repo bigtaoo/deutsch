@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { audioPlayer } from '@/audio/player';
 import { useAudioPlaying, useAudioTime, type LessonAudioState } from '@/audio/useLessonAudio';
-import { useBottomLayer } from './bottomLayer';
+import { useBottomLayer, useHasTabBar } from './bottomLayer';
 import { Button, formatTime } from './ui';
 import { LOOP_LABELS, nextLoopMode, useLoopMode } from '@/pages/lesson/loop';
 
@@ -24,15 +24,19 @@ interface Props {
   children?: React.ReactNode;
   /** 显示循环档位键（FR-5.7，只有通听有：跟读是一句一句的，没有「放完」） */
   loop?: boolean;
+  /** 播放键两边的「上一句 / 下一句」（§12.28 通听）。不给就不画。 */
+  onPrev?: () => void;
+  onNext?: () => void;
 }
 
-export function AudioBar({ audio, rate, onRateChange, children, loop = false }: Props) {
+export function AudioBar({ audio, rate, onRateChange, children, loop = false, onPrev, onNext }: Props) {
   // 时间码和进度条的最小可见单位是 0.1 秒，所以这里只要 10Hz —— 按帧订阅的话，
   // 这一条（以及它底下那次 useBottomLayer 的实测）每秒要跑 60 遍（变更 93）。
   const time = useAudioTime({ quantizeMs: 100 });
   const playing = useAudioPlaying();
   const [el, setEl] = useState<HTMLElement | null>(null);
   useBottomLayer('audio', el);
+  const tabbarBelow = useHasTabBar();
 
   const disabled = audio.status !== 'ready';
   const duration = audio.duration || audioPlayer.duration;
@@ -49,7 +53,12 @@ export function AudioBar({ audio, rate, onRateChange, children, loop = false }: 
   return (
     <div
       ref={setEl}
-      className="app-bottom-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-raised/95 backdrop-blur"
+      role="region"
+      aria-label="播放条"
+      // 坐在标签栏之上（§12.28：通听是一个标签页，两层叠放）。标签栏不在场时 --tabbar-h 是 0，
+      // 这时才需要它自己让开安全区。
+      className={`fixed inset-x-0 z-30 border-t border-line bg-raised/95 backdrop-blur ${tabbarBelow ? '' : 'app-bottom-safe'}`}
+      style={{ bottom: 'var(--tabbar-h, 0px)' }}
     >
       <div className="mx-auto max-w-4xl space-y-2 px-4 py-2">
         {/* 进度条自己占一整行。以前它和播放键、时间码、四个变速键挤在一行里，
@@ -67,7 +76,14 @@ export function AudioBar({ audio, rate, onRateChange, children, loop = false }: 
           onChange={(e) => audioPlayer.seek(Number(e.target.value))}
         />
 
-        <div className="flex items-center gap-3">
+        {/* 窄屏放不下一行（上一句·播放·下一句·循环·时间·变速）就折到第二行：固定定位的条溢出不会撑出横向滚动条，
+            只会把右边的变速直接切掉，所以 e2e 量的是条里每个按钮的右边沿。 */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {onPrev && (
+            <Button variant="ghost" disabled={disabled} aria-label="上一句" className="px-2" onClick={onPrev}>
+              <SkipIcon className="size-5" back />
+            </Button>
+          )}
           <Button
             variant="primary"
             disabled={disabled}
@@ -77,6 +93,11 @@ export function AudioBar({ audio, rate, onRateChange, children, loop = false }: 
           >
             {playing ? '暂停' : '播放'}
           </Button>
+          {onNext && (
+            <Button variant="ghost" disabled={disabled} aria-label="下一句" className="px-2" onClick={onNext}>
+              <SkipIcon className="size-5" />
+            </Button>
+          )}
 
           {loop && <LoopButton />}
 
@@ -91,6 +112,26 @@ export function AudioBar({ audio, rate, onRateChange, children, loop = false }: 
         {reason && <p className="text-note text-warn">{reason}</p>}
       </div>
     </div>
+  );
+}
+
+/** 跳句图标：一根竖线 + 一个三角。手写 SVG（§12.7），emoji 的 ⏮ 在 iOS 上是彩色的。 */
+function SkipIcon({ className, back = false }: { className: string; back?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      className={className}
+      style={back ? { transform: 'scaleX(-1)' } : undefined}
+      aria-hidden
+    >
+      <path d="M6 5.5v13l10-6.5z" />
+      <path d="M18.5 5.5v13" />
+    </svg>
   );
 }
 

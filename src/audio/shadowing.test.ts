@@ -529,3 +529,94 @@ describe('ShadowingMachine · FR-6.11 停下来要记得停在哪一句', () => 
     expect(player.pauses).toBe(0);
   });
 });
+
+describe('ShadowingMachine · §12.28 一个主按钮：skip() 跳过眼下这一步', () => {
+  it('听原句时：不等它放完，直接进入跟读那一段 —— 原句迟到的 onEnded 作废', () => {
+    machine.start();
+    machine.skip();
+    expect(machine.getState()).toMatchObject({ phase: 'gap', position: 0, pass: 1 });
+    expect(player.pauses).toBeGreaterThan(0);
+    expect(timers.lastDelay).toBe(2400); // 与自然放完时同一个停顿
+    player.finish(); // 被跳过的那次播放迟到的回调
+    expect(machine.getState().phase).toBe('gap');
+    expect(player.calls).toHaveLength(1);
+  });
+
+  it('停顿中：这一遍结束，照常接第二遍；被取消的定时器不再生效', () => {
+    machine.start();
+    player.finish();
+    machine.skip();
+    expect(player.calls).toEqual([[0, 2], [0, 2]]);
+    expect(machine.getState()).toMatchObject({ phase: 'playing', pass: 2, repeatsLeft: 1 });
+    expect(timers.cancelledCount).toBe(1);
+  });
+
+  it('最后一遍的停顿中：进换句那一口气，再按一下下一句立刻开口', () => {
+    machine.setQueue(QUEUE, { gapRatio: 1, repeat: 1 });
+    machine.start();
+    player.finish();
+    machine.skip();
+    expect(machine.getState()).toMatchObject({ phase: 'break', position: 1 });
+    machine.skip();
+    expect(machine.getState()).toMatchObject({ phase: 'playing', position: 1, pass: 1 });
+    expect(player.calls[1]).toEqual([10, 11]);
+    timers.fireLast(); // 那一秒的定时器已经取消，不会再开一次口
+    expect(player.calls).toHaveLength(2);
+  });
+
+  it('最后一句最后一遍的停顿里跳过：整段结束', () => {
+    machine.setQueue(QUEUE, { gapRatio: 1, repeat: 1 });
+    machine.start(2);
+    player.finish();
+    machine.skip();
+    expect(machine.getState().phase).toBe('idle');
+  });
+
+  it('idle 时什么都不做', () => {
+    machine.skip();
+    expect(machine.getState().phase).toBe('idle');
+    expect(player.calls).toHaveLength(0);
+  });
+
+  describe('带录音', () => {
+    let echo: FakeEcho;
+    beforeEach(() => {
+      echo = new FakeEcho();
+      machine = new ShadowingMachine({ player, now: () => 1000, setTimer: timers.setTimer, echo });
+      machine.setQueue(QUEUE, { gapRatio: 1.2, repeat: 1, echo: true });
+    });
+
+    it('录音中就是「读完了」：跟 finishTake 一样进回放', async () => {
+      machine.start();
+      player.finish();
+      expect(machine.getState().recording).toBe(true);
+      machine.skip();
+      await settle();
+      expect(machine.getState().phase).toBe('echo');
+    });
+
+    it('听自己时跳过：不听完，照常接「再听原句」；回放迟到的结束回调作废', async () => {
+      machine.start();
+      player.finish();
+      machine.finishTake();
+      await settle();
+      machine.skip();
+      expect(machine.getState().phase).toBe('reprise');
+      expect(player.calls[1]).toEqual([0, 2]);
+      echo.finish(); // halt 已经把回调摘掉了
+      expect(player.calls).toHaveLength(2);
+    });
+
+    it('再听原句时跳过：照常换句（含那一口气），不是当场开口', async () => {
+      machine.start();
+      player.finish();
+      machine.finishTake();
+      await settle();
+      echo.finish();
+      machine.skip();
+      expect(machine.getState()).toMatchObject({ phase: 'break', position: 1 });
+      player.finish(); // 被跳过的再听迟到的 onEnded
+      expect(machine.getState()).toMatchObject({ phase: 'break', position: 1 });
+    });
+  });
+});

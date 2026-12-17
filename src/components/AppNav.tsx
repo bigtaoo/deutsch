@@ -1,60 +1,95 @@
-// 应用导航（SPEC §12.1）。
+// 应用导航（SPEC §12.1 / §12.28）。
 //
-// ── 为什么从六个平级 tab 收成「三个活动 + 一个抽屉」 ──
-// 旧导航是 课程/来源/生词本/复习/素材/设置 六项横排，权重完全不同：「来源」和
-// 「素材」是管道，不是活动 —— 你不会「今天去做一下素材」。六项在手机上要横向
-// 滚动，于是 §2.1 写着「手机是复习工位」，而复习是滚动条里的第 4 个小字。
-// 而且它们是 <a>，拿不到 index.css 里那条 44px 规则，热区只有约 30px。
+// ── 三页：通听 · 跟读 · 单词（变更 98）──
+// 每天真正做的事只有三件：听一课、跟读一课、背今天的词。导航就只放这三件，
+// 「课程」不再是一页 —— 通听与跟读都指向**当前这一课**（最后一次打开的那一课，
+// 见 app/currentLesson.ts），换课是顶栏课名上的一个下拉（LessonPicker）。
+// 导入、来源、素材、记录这些「不是今天要做的事」全部收进设置（§12.28 第 5 条），
+// 顶栏右边从「⋯ 抽屉」换成一个齿轮。
 //
-// 判据一句话：**这是不是一件我今天要做的事**。不是的收进「⋯」。
-//
-// 变更 84：复习整个撤掉、生词本收成「单词」（每天 200 个 + 查词），活动只剩两个：
-// 听课、背词。每天的待办从「复习到期几张」变成「今天还剩几个词」，角标跟着搬到「单词」上。
+// 判据仍是变更 36 那一句：**这是不是一件我今天要做的事**。
 //
 // ── 手机为什么放底部 ──
-// 拇指可达。同一个理由让 FR-10.7 把复习的评分按钮钉在底部；导航没有理由例外。
-// 底部标签栏在**课程页与导入页**隐藏 —— 那两页是「推进去」的详情页，而课程页的
-// 底部归音频条（§12.2 的底部单浮层契约，两者不并存）。
+// 拇指可达。标签栏与音频条叠放（音频条在上，见 bottomLayer.ts）——
+// 通听页底部同时有两样东西，这是三页结构的代价，换来的是任何时候一下就能去跟读。
+// 标签栏在三种时候收起：跟读进行中（专注，见 app/focus.ts）、背词中（#/drill）、
+// 以及推进去的流程页 / 准备页（导入、切句、译文…）。
 
-import { useRef, useState } from 'react';
-import { href, type Route } from '@/app/router';
+import { useState } from 'react';
+import { href, type LessonTab, type Route } from '@/app/router';
+import { useCurrentLessonId } from '@/app/currentLesson';
+import { useFocus } from '@/app/focus';
 import { useDrillToday } from '@/drill/useDrillToday';
+import { useLessonStore } from '@/state/useLessonStore';
 import { useBottomLayer } from './bottomLayer';
 import { SyncChip } from './SyncChip';
+import { LessonMenu } from './LessonMenu';
+import { LessonPicker } from './LessonPicker';
+
+type ActivityKey = 'listen' | 'shadowing' | 'vocab';
 
 interface Activity {
+  key: ActivityKey;
   /** 底部标签栏与顶部导航共用的名字。 */
   label: string;
-  route: Route;
   icon: (props: { className: string }) => React.ReactElement;
 }
 
-/** 两个活动：听、背。 */
+/** 三个活动：听、跟读、背。 */
 const ACTIVITIES: Activity[] = [
-  { label: '课程', route: { name: 'lessons' }, icon: HeadphonesIcon },
-  { label: '单词', route: { name: 'vocab' }, icon: CardsIcon },
+  { key: 'listen', label: '通听', icon: HeadphonesIcon },
+  { key: 'shadowing', label: '跟读', icon: MicIcon },
+  { key: 'vocab', label: '单词', icon: CardsIcon },
 ];
+
+/** 通听 / 跟读指向当前这一课；一课都没有（或还没打开过）时落到首页，首页自己会挑一课或给空状态。 */
+function activityRoute(key: ActivityKey, lessonId: string | null): Route {
+  if (key === 'vocab') return { name: 'vocab' };
+  return lessonId ? { name: 'lesson', lessonId, tab: key } : { name: 'home' };
+}
+
+/**
+ * 当前这一课，但只认还在的课：那一课被删了（或还没从备份里恢复）时当作没有，
+ * 标签指向首页，由首页去挑一课 —— 而不是把人带到「找不到这一课」。
+ */
+function useLiveCurrentLessonId(): string | null {
+  const id = useCurrentLessonId();
+  const exists = useLessonStore((s) => (id ? s.lessons.some((l) => l.id === id) : false));
+  return exists ? id : null;
+}
 
 /** 单词会话（#/drill）是从单词页推进去的，导航上仍亮「单词」。 */
-function isActive(item: Activity, route: Route): boolean {
-  return route.name === item.route.name || (item.route.name === 'vocab' && route.name === 'drill');
+function isActive(key: ActivityKey, route: Route): boolean {
+  if (key === 'vocab') return route.name === 'vocab' || route.name === 'drill';
+  return route.name === 'lesson' && route.tab === key;
 }
 
-/** 抽屉里的管道页。它们仍是完整页面，只是不占导航位。 */
-const DRAWER: Array<{ label: string; route: Route; note: string }> = [
-  { label: '来源', route: { name: 'sources' }, note: '从 DW 拉列表、回填旧刊、补齐素材' },
-  { label: '素材', route: { name: 'cache' }, note: '本机音频用量与清理' },
-  { label: '记录', route: { name: 'record' }, note: '学习时长、连续天数与分享图' },
-  { label: '设置', route: { name: 'settings' }, note: '账号与同步、备份、词典、对齐后端' },
-];
+const SETTINGS_PAGES: Partial<Record<Route['name'], string>> = {
+  lessons: '课程管理',
+  sources: '来源',
+  import: '手动导入',
+  'import-book': '导入教材',
+  cache: '素材',
+  record: '记录',
+};
 
-/** 详情/流程页：底部让给音频条，标签栏收起，顶部给一个返回。 */
-function isDetail(route: Route): boolean {
-  return route.name === 'lesson' || route.name === 'import' || route.name === 'import-book';
+/**
+ * 不在三个活动上的页面，顶栏左边给一条返回：设置里的那几页回设置，
+ * 一课的准备页（切句 / 译文 / 笔记 / 对齐）回这一课的通听，背词会话回单词。
+ */
+function backOf(route: Route): { route: Route; label: string } | null {
+  if (route.name in SETTINGS_PAGES) return { route: { name: 'settings' }, label: '设置' };
+  if (route.name === 'drill') return { route: { name: 'vocab' }, label: '单词' };
+  if (route.name === 'lesson' && route.tab !== 'listen' && route.tab !== 'shadowing') {
+    return { route: { name: 'lesson', lessonId: route.lessonId, tab: 'listen' }, label: '通听' };
+  }
+  return null;
 }
 
-function activeActivity(route: Route): Activity | undefined {
-  return ACTIVITIES.find((a) => isActive(a, route));
+function pageTitle(route: Route): string {
+  if (route.name === 'vocab' || route.name === 'drill') return '单词';
+  if (route.name === 'settings') return '设置';
+  return SETTINGS_PAGES[route.name] ?? '努力学德语';
 }
 
 /**
@@ -66,89 +101,111 @@ export function useDueCount(): number {
 }
 
 export function TopBar({ route }: { route: Route }) {
-  const drawerRef = useRef<HTMLDetailsElement>(null);
   const dueCount = useDueCount();
-  const current = activeActivity(route);
-  const drawerPage = DRAWER.find((d) => d.route.name === route.name);
+  const currentId = useLiveCurrentLessonId();
+  const focus = useFocus();
+  const lessonId = route.name === 'lesson' ? route.lessonId : null;
+  const lesson = useLessonStore((s) => (lessonId ? s.lessons.find((l) => l.id === lessonId) : undefined));
+  const [picking, setPicking] = useState(false);
+  const back = backOf(route);
+  const tab: LessonTab = route.name === 'lesson' ? route.tab : 'listen';
 
   return (
     <header className="app-nav sticky top-0 z-30 border-b border-line bg-raised/95 backdrop-blur">
       <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 pb-2">
-        {/* 桌面：三个活动直接排在顶部。手机：只显示你在哪儿，切换交给底部标签栏。 */}
-        <nav className="hidden items-center gap-1 sm:flex">
-          {ACTIVITIES.map((item) => (
-            <a
-              key={item.label}
-              href={href(item.route)}
-              aria-current={isActive(item, route) ? 'page' : undefined}
-              className={`flex min-h-11 items-center rounded-ctl px-3 text-ui ${
-                isActive(item, route)
-                  ? 'bg-accent text-accent-ink'
-                  : 'text-muted hover:bg-sunken hover:text-ink'
-              }`}
-            >
-              {item.label}
-              {item.route.name === 'vocab' && dueCount > 0 && (
-                <span
-                  className={`tnum ml-1.5 rounded-full px-1.5 text-note ${
-                    isActive(item, route) ? 'bg-accent-ink/20' : 'bg-accent text-accent-ink'
+        {/* 桌面：三个活动直接排在顶部。手机：交给底部标签栏。专注时桌面上也收起。 */}
+        {!focus && (
+          <nav className="hidden items-center gap-1 sm:flex">
+            {ACTIVITIES.map((item) => {
+              const active = isActive(item.key, route);
+              return (
+                <a
+                  key={item.key}
+                  href={href(activityRoute(item.key, currentId))}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex min-h-11 items-center rounded-ctl px-3 text-ui ${
+                    active ? 'bg-accent text-accent-ink' : 'text-muted hover:bg-sunken hover:text-ink'
                   }`}
                 >
-                  {dueCount > 99 ? '99+' : dueCount}
-                </span>
-              )}
-            </a>
-          ))}
-        </nav>
+                  {item.label}
+                  {item.key === 'vocab' && dueCount > 0 && (
+                    <span
+                      className={`tnum ml-1.5 rounded-full px-1.5 text-note ${
+                        active ? 'bg-accent-ink/20' : 'bg-accent text-accent-ink'
+                      }`}
+                    >
+                      {dueCount > 99 ? '99+' : dueCount}
+                    </span>
+                  )}
+                </a>
+              );
+            })}
+          </nav>
+        )}
 
-        <div className="min-w-0 flex-1 sm:hidden">
-          {isDetail(route) ? (
-            <a
-              href={href({ name: 'lessons' })}
-              className="-ml-2 flex min-h-11 items-center gap-1 rounded-ctl px-2 text-ui text-muted"
-            >
-              <span aria-hidden>‹</span> 课程
-            </a>
+        <div className="flex min-w-0 flex-1 items-center">
+          {lesson && !back ? (
+            // 课名就是换课的开关（§12.28 第 3 条）。h1 留着：它仍是这一页的标题。
+            <h1 className="min-w-0 text-ui font-semibold sm:ml-2">
+              <button
+                type="button"
+                onClick={() => setPicking(true)}
+                disabled={!!focus}
+                className="-ml-2 flex min-h-11 max-w-full items-center gap-1 rounded-ctl px-2 text-left hover:bg-sunken disabled:hover:bg-transparent"
+              >
+                <span className="min-w-0 truncate">{lesson.title}</span>
+                {!focus && (
+                  <span aria-hidden className="shrink-0 text-note text-faint">
+                    ▾
+                  </span>
+                )}
+              </button>
+            </h1>
+          ) : back ? (
+            <>
+              <a
+                href={href(back.route)}
+                className="-ml-2 flex min-h-11 shrink-0 items-center gap-1 rounded-ctl px-2 text-ui text-muted hover:bg-sunken"
+              >
+                <span aria-hidden>‹</span> {back.label}
+              </a>
+              {/* 一课的准备页（切句、译文…）：回去的路旁边仍说清楚是哪一课。 */}
+              {lesson && <h1 className="ml-1 min-w-0 truncate text-ui font-semibold">{lesson.title}</h1>}
+            </>
           ) : (
-            <span className="text-title font-semibold">{current?.label ?? drawerPage?.label ?? '努力学德语'}</span>
+            <span className="text-title font-semibold sm:hidden">{pageTitle(route)}</span>
           )}
         </div>
 
         <div className="ml-auto flex items-center gap-1">
           <SyncChip />
-
-          <details ref={drawerRef} className="relative">
-            <summary
-              aria-label="更多"
-              className="flex size-11 cursor-pointer list-none items-center justify-center rounded-ctl text-muted hover:bg-sunken hover:text-ink"
+          {focus ? (
+            <button
+              type="button"
+              onClick={focus.stop}
+              className="flex min-h-11 items-center gap-1 rounded-ctl border border-line-strong px-3 text-ui text-ink hover:bg-sunken"
             >
-              <span aria-hidden className="text-title leading-none">
-                ⋯
-              </span>
-            </summary>
-            {/* 点别处收起。<details> 自己不做这件事，一个透明层最省事。 */}
-            <div
-              className="fixed inset-0 z-40"
-              onClick={() => drawerRef.current?.removeAttribute('open')}
-            />
-            <div className="absolute right-0 z-50 mt-1 w-64 overflow-hidden rounded-box border border-line bg-raised shadow-lg">
-              {DRAWER.map((item) => (
-                <a
-                  key={item.label}
-                  href={href(item.route)}
-                  onClick={() => drawerRef.current?.removeAttribute('open')}
-                  className={`block px-4 py-3 text-ui hover:bg-sunken ${
-                    route.name === item.route.name ? 'text-accent' : 'text-ink'
-                  }`}
-                >
-                  {item.label}
-                  <span className="block text-note text-faint">{item.note}</span>
-                </a>
-              ))}
-            </div>
-          </details>
+              <span aria-hidden>×</span> 停下
+            </button>
+          ) : (
+            <>
+              {lesson && <LessonMenu lesson={lesson} tab={tab} />}
+              <a
+                href={href({ name: 'settings' })}
+                aria-label="设置"
+                aria-current={route.name === 'settings' ? 'page' : undefined}
+                className={`flex size-11 items-center justify-center rounded-ctl hover:bg-sunken hover:text-ink ${
+                  route.name === 'settings' ? 'text-accent' : 'text-muted'
+                }`}
+              >
+                <GearIcon className="size-6" />
+              </a>
+            </>
+          )}
         </div>
       </div>
+
+      {picking && <LessonPicker currentId={lessonId} tab={tab} onClose={() => setPicking(false)} />}
     </header>
   );
 }
@@ -160,6 +217,7 @@ export function BottomTabs({ route }: { route: Route }) {
   useBottomLayer('tabbar', el);
 
   const dueCount = useDueCount();
+  const currentId = useLiveCurrentLessonId();
 
   return (
     <nav
@@ -168,12 +226,12 @@ export function BottomTabs({ route }: { route: Route }) {
     >
       <div className="mx-auto flex max-w-4xl">
         {ACTIVITIES.map((item) => {
-          const active = isActive(item, route);
+          const active = isActive(item.key, route);
           const Icon = item.icon;
           return (
             <a
-              key={item.label}
-              href={href(item.route)}
+              key={item.key}
+              href={href(activityRoute(item.key, currentId))}
               aria-current={active ? 'page' : undefined}
               className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 ${
                 active ? 'text-accent' : 'text-muted'
@@ -182,7 +240,7 @@ export function BottomTabs({ route }: { route: Route }) {
               <Icon className="size-6" />
               <span className="text-note leading-none">{item.label}</span>
               {/* 今天还剩几个只贴在「单词」上。它是这个应用每天唯一的待办。 */}
-              {item.route.name === 'vocab' && dueCount > 0 && (
+              {item.key === 'vocab' && dueCount > 0 && (
                 <span className="absolute top-1.5 right-[calc(50%-1.5rem)] min-w-4 rounded-full bg-accent px-1 text-center text-[0.625rem] leading-4 text-accent-ink">
                   {dueCount > 99 ? '99+' : dueCount}
                 </span>
@@ -195,13 +253,19 @@ export function BottomTabs({ route }: { route: Route }) {
   );
 }
 
-/** 详情页上不画标签栏（见文件头）。 */
-export function shouldShowBottomTabs(route: Route): boolean {
-  return !isDetail(route);
+/**
+ * 标签栏什么时候收起（见文件头）。`focusing` 由 App 从 useFocus() 传进来 ——
+ * 这个函数本身保持纯函数，测试里不用去摆一个跟读状态机。
+ */
+export function shouldShowBottomTabs(route: Route, focusing = false): boolean {
+  if (focusing) return false;
+  if (route.name === 'drill' || route.name === 'import' || route.name === 'import-book') return false;
+  if (route.name === 'lesson') return route.tab === 'listen' || route.tab === 'shadowing';
+  return true;
 }
 
 /* ── 图标 ──
-   纯手写路径，不引图标库：一共两个，而 stroke 宽度和圆角要跟这套令牌对齐。
+   纯手写路径，不引图标库：一共四个，而 stroke 宽度和圆角要跟这套令牌对齐。
    全部 24×24、`currentColor`、只用 stroke —— 于是深色模式下不需要第二份。 */
 
 function HeadphonesIcon({ className }: { className: string }) {
@@ -223,3 +287,24 @@ function CardsIcon({ className }: { className: string }) {
   );
 }
 
+function MicIcon({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className} aria-hidden>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function GearIcon({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className} aria-hidden>
+      <circle cx="12" cy="12" r="3" />
+      <path
+        d="M12 2.75v2.5M12 18.75v2.5M21.25 12h-2.5M5.25 12h-2.5M18.54 5.46l-1.77 1.77M7.23 16.77l-1.77 1.77M18.54 18.54l-1.77-1.77M7.23 7.23 5.46 5.46"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="12" r="6.25" />
+    </svg>
+  );
+}

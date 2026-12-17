@@ -116,7 +116,7 @@ beforeEach(() => {
 async function expand(time: number) {
   render(<ListenTab lesson={LESSON} cache={undefined} />);
   await act(async () => {
-    screen.getByText('展开文本').click();
+    screen.getByRole('button', { name: '看文本' }).click();
   });
   await act(async () => {
     tick?.(time);
@@ -164,7 +164,7 @@ describe('ListenTab — 点词与行号', () => {
   it('点一个词就从那个词开始播（FR-5.3）', async () => {
     render(<ListenTab lesson={LESSON} cache={undefined} />);
     await act(async () => {
-      screen.getByText('展开文本').click();
+      screen.getByRole('button', { name: '看文本' }).click();
     });
 
     await act(async () => {
@@ -187,7 +187,7 @@ describe('ListenTab — 点词与行号', () => {
 
     render(<ListenTab lesson={lesson} cache={undefined} />);
     await act(async () => {
-      screen.getByText('展开文本').click();
+      screen.getByRole('button', { name: '看文本' }).click();
     });
 
     await act(async () => {
@@ -209,7 +209,7 @@ describe('ListenTab — 点词与行号', () => {
 
     render(<ListenTab lesson={lesson} cache={undefined} />);
     await act(async () => {
-      screen.getByText('展开文本').click();
+      screen.getByRole('button', { name: '看文本' }).click();
     });
 
     const gutter = screen.getByLabelText('第 2 句：确认对齐无误');
@@ -235,7 +235,7 @@ describe('ListenTab — 三条提示的出现条件', () => {
 
     render(<ListenTab lesson={lesson} cache={undefined} />);
     await act(async () => {
-      screen.getByText('展开文本').click();
+      screen.getByRole('button', { name: '看文本' }).click();
     });
 
     expect(screen.getByText(/只有句级时间戳/)).toBeTruthy();
@@ -244,7 +244,7 @@ describe('ListenTab — 三条提示的出现条件', () => {
   it('词级时间戳齐全时这三条一条都不出现（§12.3：一切正常就静默）', async () => {
     render(<ListenTab lesson={LESSON} cache={undefined} />);
     await act(async () => {
-      screen.getByText('展开文本').click();
+      screen.getByRole('button', { name: '看文本' }).click();
     });
 
     expect(screen.queryByText(/这一课还没对齐过/)).toBeNull();
@@ -255,7 +255,7 @@ describe('ListenTab — 三条提示的出现条件', () => {
   it('没贴过译文的课不摆「显示中文」那个按钮（FR-19.4）', async () => {
     render(<ListenTab lesson={LESSON} cache={undefined} />);
     await act(async () => {
-      screen.getByText('展开文本').click();
+      screen.getByRole('button', { name: '看文本' }).click();
     });
     expect(screen.queryByText(/显示中文|不显示中文/)).toBeNull();
 
@@ -263,12 +263,12 @@ describe('ListenTab — 三条提示的出现条件', () => {
       { ...LESSON.sentences[0], translation: '在任何情况下都展现出强大' },
       LESSON.sentences[1],
     ]);
-    // 卸掉上一份再渲染：同一个 document 里叠两份的话，「展开文本」会有两个
+    // 卸掉上一份再渲染：同一个 document 里叠两份的话，「看文本」会有两个
     cleanup();
     useLessonStore.setState({ lessons: [translated] });
     render(<ListenTab lesson={translated} cache={undefined} />);
     await act(async () => {
-      screen.getByText('展开文本').click();
+      screen.getByRole('button', { name: '看文本' }).click();
     });
 
     expect(screen.getByText('不显示中文')).toBeTruthy();
@@ -298,7 +298,7 @@ describe('ListenTab — 二级入口与一次性提示（§12.26）', () => {
     expect(screen.getByText('1 句待核对')).toBeTruthy();
   });
 
-  it('点「N 句待核对」会把文本展开 —— 一下就到现场', async () => {
+  it('点「N 句待核对」会切到「看文本」 —— 一下就到现场', async () => {
     const lesson = lessonWithPending();
     useLessonStore.setState({ lessons: [lesson] });
     render(<ListenTab lesson={lesson} cache={undefined} />);
@@ -306,7 +306,7 @@ describe('ListenTab — 二级入口与一次性提示（§12.26）', () => {
     await act(async () => {
       screen.getByText('1 句待核对').click();
     });
-    expect(screen.getByText('折叠文本')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '看文本' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/行号带 \? 的 1 句对齐置信度偏低/)).toBeTruthy();
   });
 

@@ -71,15 +71,18 @@ export function TodayCard({
   const finished = done > 0 && remaining === 0;
   const denom = Math.max(total, 1);
   return (
-    <section className="space-y-3 rounded-box border border-line bg-raised p-4" aria-label="今天">
-      <div className="flex items-baseline gap-2">
-        <span className="text-ui text-muted">今天</span>
-        <span className="text-title font-semibold tnum">
-          {done} / {total || target}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={denom} aria-valuenow={done}>
-        <div className="h-full bg-accent" style={{ width: `${Math.round((done / denom) * 100)}%` }} />
+    <section className="space-y-4 rounded-box border border-line bg-raised p-4" aria-label="今天">
+      {/* §12.28 第 9 条：进度画成一个环，数字放在环里 —— 这是这一页唯一要一眼看到的东西。
+          下面那句话是「今天 200 个」这个数的解释：不是任务，背到哪儿停都行。 */}
+      <div className="flex items-center gap-4">
+        <ProgressRing done={done} total={denom} />
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-ui text-muted">今天</p>
+          <p className="text-title font-semibold tnum">
+            {done} / {total || target}
+          </p>
+          {!finished && <p className="text-note text-faint">背到哪儿停都行，没背完的明天接着来</p>}
+        </div>
       </div>
       {finished ? (
         <Note tone="ok">今天的 {total} 个背完了。明天再来。</Note>
@@ -96,6 +99,37 @@ export function TodayCard({
         </>
       )}
     </section>
+  );
+}
+
+/** 今日进度环。仍是 progressbar —— 读屏与测试按同一个角色找它。 */
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const r = 30;
+  const c = 2 * Math.PI * r;
+  const ratio = Math.min(1, Math.max(0, done / total));
+  return (
+    <svg
+      viewBox="0 0 72 72"
+      className="size-18 shrink-0 -rotate-90"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={done}
+      aria-label="今天的进度"
+    >
+      <circle cx="36" cy="36" r={r} fill="none" strokeWidth="7" className="stroke-sunken" />
+      <circle
+        cx="36"
+        cy="36"
+        r={r}
+        fill="none"
+        strokeWidth="7"
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={c * (1 - ratio)}
+        className="stroke-accent transition-[stroke-dashoffset] duration-300"
+      />
+    </svg>
   );
 }
 

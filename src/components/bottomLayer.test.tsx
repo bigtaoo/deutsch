@@ -70,7 +70,7 @@ describe('两个 CSS 变量', () => {
     view.unmount();
   });
 
-  it('切路由那一帧标签栏与音频条同时在场时，基座取 max 不取和 —— 取和会让底部抖一下', () => {
+  it('标签栏与音频条叠放（§12.28）：基座取和，音频条坐在 --tabbar-h 上', () => {
     const view = render(
       <>
         <Layer layer="tabbar" height={56} />
@@ -83,8 +83,9 @@ describe('两个 CSS 变量', () => {
         <Layer layer="audio" height={72} />
       </>,
     );
-    expect(cssVar('--base-bar-h')).toBe('72px');
-    expect(cssVar('--bottom-inset')).toBe('72px');
+    expect(cssVar('--tabbar-h')).toBe('56px');
+    expect(cssVar('--base-bar-h')).toBe('128px');
+    expect(cssVar('--bottom-inset')).toBe('128px');
     view.unmount();
   });
 

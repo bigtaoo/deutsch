@@ -19,12 +19,12 @@ const inset = (page: import('@playwright/test').Page) =>
     ),
   );
 
-test('底部标签栏：两个活动，拇指可达', async ({ page }) => {
+test('底部标签栏：三个活动，拇指可达', async ({ page }) => {
   await openApp(page);
 
   const tabs = page.locator('nav.fixed.inset-x-0.bottom-0');
   await expect(tabs).toBeVisible();
-  await expect(tabs.locator('a')).toHaveText([/^课程/, /^单词/]); // 单词后面可能跟着今天剩几个的角标
+  await expect(tabs.locator('a')).toHaveText([/^通听/, /^跟读/, /^单词/]); // 单词后面可能跟着今天剩几个的角标
 
   // §12.1 把热区从约 30px 提到 44px 就是这条规定的由来。
   for (const link of await tabs.locator('a').all()) {
@@ -35,27 +35,35 @@ test('底部标签栏：两个活动，拇指可达', async ({ page }) => {
 
 test('点底部标签真的换页，并且当前那个是高亮的', async ({ page }) => {
   await openApp(page);
+  await importLesson(page, { title: 'Der deutsche Wald', text: MANUSCRIPT });
   const tabs = page.locator('nav.fixed.inset-x-0.bottom-0');
+
+  // 准备页（切句）上没有标签栏；回通听
+  await expect(tabs).toHaveCount(0);
+  await page.locator('header a:visible', { hasText: '通听' }).click();
+  await expect(page).toHaveURL(/\/listen$/);
+  await expect(tabs.locator('a[aria-current="page"]')).toHaveText(/^通听/);
+
+  await tabs.getByRole('link', { name: /^跟读/ }).click();
+  await expect(page).toHaveURL(/\/shadowing$/);
+  await expect(tabs.locator('a[aria-current="page"]')).toHaveText(/^跟读/);
 
   await tabs.getByRole('link', { name: /^单词/ }).click();
   await expect(page).toHaveURL(/#\/vocab$/);
   await expect(tabs.locator('a[aria-current="page"]')).toHaveText(/^单词/);
-
-  await tabs.getByRole('link', { name: /^课程/ }).click();
-  await expect(page).toHaveURL(/#\/lessons$/);
-  await expect(tabs.locator('a[aria-current="page"]')).toHaveText(/^课程/);
 });
 
-test('详情页收起标签栏 —— 底部归音频条（§12.2：一次只有一层）', async ({ page }) => {
+test('一课的准备页与导入页收起标签栏，给一条回去的路', async ({ page }) => {
   await openApp(page);
   await importLesson(page, { title: 'Der deutsche Wald', text: MANUSCRIPT });
 
   await expect(page.locator('nav.fixed.inset-x-0.bottom-0')).toHaveCount(0);
-  // 取而代之的是顶部那条回课程列表的路（「‹」是 aria-hidden，所以按可见性找）。
-  await expect(page.locator('header a[href="#/lessons"]:visible')).toHaveText(/‹\s*课程/);
+  // 「‹」是 aria-hidden，所以按可见性找。
+  await expect(page.locator('header a[href$="/listen"]:visible')).toHaveText(/‹\s*通听/);
 
   await page.goto('/#/import');
   await expect(page.locator('nav.fixed.inset-x-0.bottom-0')).toHaveCount(0);
+  await expect(page.locator('header a[href="#/settings"]:visible').first()).toHaveText(/‹\s*设置/);
 });
 
 test('--bottom-inset 按实测高度算出来，页面内容不会被标签栏压住', async ({ page }) => {
@@ -65,14 +73,14 @@ test('--bottom-inset 按实测高度算出来，页面内容不会被标签栏�
   const tabsHeight = (await page.locator('nav.fixed.inset-x-0.bottom-0').boundingBox())!.height;
   expect(await inset(page)).toBeCloseTo(tabsHeight, 0);
 
-  // 切到没有标签栏的详情页，留白跟着回到 0。
+  // 切到没有标签栏的准备页（切句），留白跟着回到 0。
   await importLesson(page, { title: 'Der deutsche Wald', text: MANUSCRIPT });
   await expect(page.locator('nav.fixed.inset-x-0.bottom-0')).toHaveCount(0);
   expect(await inset(page)).toBe(0);
 });
 
 test('页面不横向滚动 —— 窄屏上出现横向滚动条就是有东西溢出了', async ({ page }) => {
-  for (const hash of ['#/lessons', '#/vocab', '#/drill', '#/record', '#/settings', '#/import']) {
+  for (const hash of ['#/', '#/lessons', '#/vocab', '#/drill', '#/record', '#/settings', '#/import']) {
     await page.goto(`/${hash}`);
     await expect(page.locator('main')).not.toBeEmpty();
     const overflow = await page.evaluate(
@@ -82,10 +90,35 @@ test('页面不横向滚动 —— 窄屏上出现横向滚动条就是有东西
   }
 });
 
-test('顶部在手机上只说「你在哪儿」，不再横排六项', async ({ page }) => {
+test('顶部在手机上只说「你在哪儿」，不再横排活动', async ({ page }) => {
   await openApp(page);
   // 桌面那排活动链接在窄屏是 hidden。
   await expect(page.locator('header nav')).toBeHidden();
-  // 剩下的是那一行「你在哪儿」的标题。
-  await expect(page.locator('header span.text-title.font-semibold')).toHaveText('课程');
+  await page.goto('/#/vocab');
+  await expect(page.locator('header span.text-title.font-semibold')).toHaveText('单词');
+});
+
+test('通听页：音频条叠在标签栏上面，留白等于两者之和', async ({ page }) => {
+  await openApp(page);
+  await importLesson(page, { title: 'Der deutsche Wald', text: MANUSCRIPT });
+  await page.locator('header a:visible', { hasText: '通听' }).click();
+
+  const tabs = page.locator('nav.fixed.inset-x-0.bottom-0');
+  await expect(tabs).toBeVisible();
+  const tabsBox = (await tabs.boundingBox())!;
+  const bar = page.getByRole('region', { name: '播放条' });
+  await expect(bar).toBeVisible();
+  const barBox = (await bar.boundingBox())!;
+  // 音频条的下沿贴着标签栏的上沿
+  expect(Math.abs(barBox.y + barBox.height - tabsBox.y)).toBeLessThanOrEqual(1);
+  // 条是固定定位的，里面溢出不会撑出横向滚动条（上面那条「不横向溢出」量不到它），
+  // 只会把最右边的变速切掉 —— 所以逐个量按钮的右边沿。
+  const width = page.viewportSize()!.width;
+  const rights = await bar.getByRole('button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right));
+  expect(rights.length).toBeGreaterThan(4);
+  for (const right of rights) expect(right).toBeLessThanOrEqual(width);
+  // 两层各自按实测高度取整，所以允许 1px 的取整差。
+  await expect
+    .poll(async () => Math.abs((await inset(page)) - (tabsBox.height + barBox.height)))
+    .toBeLessThanOrEqual(1);
 });

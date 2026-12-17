@@ -9,8 +9,13 @@ import { useAudioTime } from './useLessonAudio';
 
 const subscribers = new Set<(t: number) => void>();
 
+let currentTime = 0;
+
 vi.mock('./player', () => ({
   audioPlayer: {
+    get currentTime() {
+      return currentTime;
+    },
     subscribe: (fn: (t: number) => void) => {
       subscribers.add(fn);
       return () => subscribers.delete(fn);
@@ -20,7 +25,10 @@ vi.mock('./player', () => ({
 
 const emit = (t: number) => act(() => subscribers.forEach((fn) => fn(t)));
 
-beforeEach(() => subscribers.clear());
+beforeEach(() => {
+  subscribers.clear();
+  currentTime = 0;
+});
 
 function probe(options?: Parameters<typeof useAudioTime>[0]) {
   const renders = { count: 0, last: 0 };
@@ -34,6 +42,31 @@ function probe(options?: Parameters<typeof useAudioTime>[0]) {
 }
 
 describe('useAudioTime', () => {
+  it('暂停着打开（盲听 → 看文本）：不等推送，直接是现在的位置', () => {
+    currentTime = 5.6;
+    const { renders } = probe();
+    expect(renders.last).toBeCloseTo(5.6);
+  });
+
+  it('从 enabled: false 切到 true：读一次现在的位置，不是停在 0', () => {
+    currentTime = 3.2;
+    const renders = { last: -1 };
+    function Probe({ on }: { on: boolean }) {
+      renders.last = useAudioTime({ enabled: on });
+      return null;
+    }
+    const view = render(<Probe on={false} />);
+    currentTime = 4.4;
+    view.rerender(<Probe on />);
+    expect(renders.last).toBeCloseTo(4.4);
+  });
+
+  it('quantizeMs 打开时读到的位置也落在格子起点上', () => {
+    currentTime = 1.234;
+    const { renders } = probe({ quantizeMs: 100 });
+    expect(renders.last).toBeCloseTo(1.2);
+  });
+
   it('默认按帧：每一次推送都重渲染（逐词高亮要的就是这个）', () => {
     const { renders } = probe();
     const before = renders.count;

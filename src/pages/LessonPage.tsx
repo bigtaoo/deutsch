@@ -7,17 +7,14 @@
 // 现在 tab 条只有每天走的那四个，顺序就是真实动线（通听 → 跟读 → 学词 → 听写），
 // 切句收进页头的「⋯」。`#/lesson/<id>/sentences` 这个深链接照旧有效。
 //
-// tab 名旁边那个点是**前提状态**，不是「做完了」：通听和跟读要时间戳，听写还要挖空。
-// 缺前提时点进去会得到一句话说清缺什么 —— 但在点进去之前就该看得出来。
+// 变更 98（§12.28）：页内那条「通听 | 跟读」tab 条与页头大标题一起撤掉 ——
+// 通听 / 跟读就是底部（桌面是顶部）导航上的两个标签，课名挪进顶栏兼做换课的开关，
+// 「⋯」跟着搬上去（components/LessonMenu.tsx）。这里只剩「这一课现在练不练得了」。
+// 打开哪一课，哪一课就是「当前这一课」（app/currentLesson.ts）。
 
-import { useEffect, useRef, useState } from 'react';
-import {
-  PRACTICE_TABS,
-  LESSON_TAB_LABELS,
-  href,
-  navigate,
-  type LessonTab,
-} from '@/app/router';
+import { useEffect, useState } from 'react';
+import { href, navigate, type LessonTab } from '@/app/router';
+import { setCurrentLessonId } from '@/app/currentLesson';
 import { useLessonStore, isMaterialMissing, isRehydratable } from '@/state/useLessonStore';
 import { useAlignStore } from '@/state/useAlignStore';
 import { rehydrateLesson } from '@/sources/importLesson';
@@ -33,34 +30,12 @@ import { ListenTab } from './lesson/ListenTab';
 import { TranslationTab } from './lesson/TranslationTab';
 import { ShadowingTab } from './lesson/ShadowingTab';
 import { Banner, Button, EmptyState, FilePicker, Hint, Note, formatBytes, formatTime } from '@/components/ui';
-import { translationCoverage } from '@/lesson/translation';
-import type { Lesson } from '@/types/models';
-
-/** 每个 tab 的前提。缺了它点进去只会看到一句「这里还不能用」。 */
-function readiness(
-  lesson: Lesson,
-  tab: (typeof PRACTICE_TABS)[number],
-): { ready: boolean; why: string } {
-  const usable = lesson.sentences.filter((s) => !s.excluded);
-  const timed = usable.filter((s) => s.startTime !== undefined);
-
-  switch (tab) {
-    case 'listen':
-      return timed.length > 0
-        ? { ready: true, why: `${timed.length}/${usable.length} 句有时间戳，跟着音频高亮` }
-        : { ready: false, why: '还没有时间戳 —— 展开只是一份静态文本' };
-    case 'shadowing':
-      return timed.length > 0
-        ? { ready: true, why: `可循环 ${timed.length} 句` }
-        : { ready: false, why: '还没有时间戳 —— 句子没有可播的区间' };
-  }
-}
 
 export function LessonPage({ lessonId, tab }: { lessonId: string; tab: LessonTab }) {
   const lesson = useLessonStore((s) => s.lessons.find((l) => l.id === lessonId));
   const cache = useLessonStore((s) => s.caches[lessonId]);
   const loaded = useLessonStore((s) => s.loaded);
-  const menuRef = useRef<HTMLDetailsElement>(null);
+  const exists = !!lesson;
   const timed = lesson ? hasTimings(lesson.sentences) : false;
 
   // FR-22.14：对齐过的课，新词自动进速背。每课只跑一次（harvest.ts 记着），这里只管触发。
@@ -76,6 +51,11 @@ export function LessonPage({ lessonId, tab }: { lessonId: string; tab: LessonTab
       .catch(() => undefined);
   }, [lessonId, timed]);
 
+  // 打开哪一课，哪一课就是「当前这一课」—— 通听 / 跟读两个标签都指向它。
+  useEffect(() => {
+    if (exists) setCurrentLessonId(lessonId);
+  }, [lessonId, exists]);
+
   if (!loaded) return <EmptyState>加载中…</EmptyState>;
   if (!lesson) return <EmptyState>找不到这一课。它可能已被删除。</EmptyState>;
 
@@ -83,85 +63,10 @@ export function LessonPage({ lessonId, tab }: { lessonId: string; tab: LessonTab
   // 不占 tab 条，进去给一条明确的返回（§12.26）。
   const aside =
     tab === 'sentences' || tab === 'translation' || tab === 'notes' || tab === 'align';
-  const coverage = translationCoverage(lesson.sentences);
-  const usable = lesson.sentences.filter((s) => !s.excluded);
-  const timedCount = usable.filter((s) => s.startTime !== undefined).length;
-  const noteLines = lesson.notes?.trim() ? lesson.notes.trim().split(/\n+/).length : 0;
 
   return (
     <div className="space-y-4">
-      <header className="space-y-2">
-        <div className="flex items-start gap-2">
-          <h1 className="min-w-0 flex-1 text-title font-semibold">{lesson.title}</h1>
-
-          <details ref={menuRef} className="relative shrink-0">
-            <summary
-              aria-label="这一课的更多操作"
-              className="flex size-11 cursor-pointer list-none items-center justify-center rounded-ctl text-muted hover:bg-sunken hover:text-ink"
-            >
-              <span aria-hidden className="text-title leading-none">
-                ⋯
-              </span>
-            </summary>
-            <div className="fixed inset-0 z-40" onClick={() => menuRef.current?.removeAttribute('open')} />
-            <div className="absolute right-0 z-50 mt-1 w-60 overflow-hidden rounded-box border border-line bg-raised shadow-lg">
-              <a
-                href={href({ name: 'lesson', lessonId, tab: 'sentences' })}
-                onClick={() => menuRef.current?.removeAttribute('open')}
-                className={`block px-4 py-3 text-ui hover:bg-sunken ${tab === 'sentences' ? 'text-accent' : 'text-ink'}`}
-              >
-                切句
-                <span className="block text-note text-faint">
-                  {lesson.sentences.length} 句 · 合并、拆分、排除非朗读段落
-                </span>
-              </a>
-              <a
-                href={href({ name: 'lesson', lessonId, tab: 'translation' })}
-                onClick={() => menuRef.current?.removeAttribute('open')}
-                className={`block px-4 py-3 text-ui hover:bg-sunken ${tab === 'translation' ? 'text-accent' : 'text-ink'}`}
-              >
-                译文
-                <span className="block text-note text-faint">
-                  {coverage.translated > 0
-                    ? `${coverage.total} 句里 ${coverage.translated} 句有中文`
-                    : '在外面译好，按编号粘回来'}
-                </span>
-              </a>
-              <a
-                href={href({ name: 'lesson', lessonId, tab: 'notes' })}
-                onClick={() => menuRef.current?.removeAttribute('open')}
-                className={`block px-4 py-3 text-ui hover:bg-sunken ${tab === 'notes' ? 'text-accent' : 'text-ink'}`}
-              >
-                笔记
-                <span className="block text-note text-faint">
-                  {noteLines > 0 ? `${noteLines} 行` : '这一课的要点，自己写'}
-                </span>
-              </a>
-              <a
-                href={href({ name: 'lesson', lessonId, tab: 'align' })}
-                onClick={() => menuRef.current?.removeAttribute('open')}
-                className={`block px-4 py-3 text-ui hover:bg-sunken ${tab === 'align' ? 'text-accent' : 'text-ink'}`}
-              >
-                对齐
-                <span className="block text-note text-faint">
-                  已对齐 {timedCount} / {usable.length} 句
-                </span>
-              </a>
-              <a
-                href={href({ name: 'cache' })}
-                onClick={() => menuRef.current?.removeAttribute('open')}
-                className="block px-4 py-3 text-ui text-ink hover:bg-sunken"
-              >
-                素材
-                <span className="block text-note text-faint">
-                  {lesson.audioDuration ? `音频 ${formatTime(lesson.audioDuration, 0)}` : '没有音频'}
-                  {cache?.audioBytes ? ` · ${formatBytes(cache.audioBytes)}` : ''}
-                </span>
-              </a>
-            </div>
-          </details>
-        </div>
-
+      <header className="space-y-2 empty:hidden">
         {/*
           §12.26：头部只在「这一课现在练不了」时说话 —— 没有时间戳、正在对齐、
           这台设备跑不动。覆盖率与重对入口在「⋯ → 对齐」里，一切正常时这里一个字都没有。
@@ -190,32 +95,6 @@ export function LessonPage({ lessonId, tab }: { lessonId: string; tab: LessonTab
         </>
       ) : (
         <>
-          <nav className="flex gap-1 border-b border-line">
-            {PRACTICE_TABS.map((t) => {
-              const { ready, why } = readiness(lesson, t);
-              const active = t === tab;
-              return (
-                <a
-                  key={t}
-                  href={href({ name: 'lesson', lessonId, tab: t })}
-                  title={why}
-                  aria-current={active ? 'page' : undefined}
-                  className={`-mb-px flex min-h-11 items-center gap-1.5 border-b-2 px-3 text-ui ${
-                    active
-                      ? 'border-accent text-ink'
-                      : 'border-transparent text-muted hover:text-ink'
-                  }`}
-                >
-                  {LESSON_TAB_LABELS[t]}
-                  <span
-                    aria-hidden
-                    className={`size-1.5 rounded-full ${ready ? 'bg-accent' : 'bg-warn'}`}
-                  />
-                </a>
-              );
-            })}
-          </nav>
-
           {tab === 'listen' && <ListenTab lesson={lesson} cache={cache} />}
           {tab === 'shadowing' && <ShadowingTab lesson={lesson} cache={cache} />}
         </>

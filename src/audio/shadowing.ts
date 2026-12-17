@@ -290,6 +290,49 @@ export class ShadowingMachine {
     });
   }
 
+  /**
+   * 跟读页那一个主按钮（§12.28，变更 98）：**跳过眼下这一步**，进入下一步。
+   *
+   * 一个键、字随步骤变 —— 听原句时是「跳过，直接读」，录音时是「读完了」，
+   * 听自己 / 停顿时是「跳过」，换句那一秒是「下一句」。每一步怎么接下去
+   * 跟它自然走完时**一模一样**（同一个后继），只是不等了：
+   *
+   *   playing  → 进入跟读（录音或停顿），跟原句自己播完时一样
+   *   gap      → 录音中 = finishTake()；停顿中 = 这一遍结束
+   *   echo     → 不听完自己，照常接「再听原句」或下一遍
+   *   reprise  → 不听完原句，照常换句（含那一口气）
+   *   break    → 不等那一秒，下一句立刻开口
+   *
+   * 每一步都先 epoch++：被跳过的那一步迟到的 onEnded / 定时器一律作废。
+   */
+  skip(): void {
+    const { phase, position, repeatsLeft, pass } = this.state;
+    const range = this.queue[position];
+    if (phase === 'idle' || !range) return;
+    switch (phase) {
+      case 'playing':
+        this.epoch++;
+        this.player.pause();
+        return this.enterGap(position, repeatsLeft, pass, range);
+      case 'gap':
+        if (this.state.recording) return this.finishTake();
+        this.clearTimer();
+        this.epoch++;
+        return this.afterPass(position, repeatsLeft, pass);
+      case 'echo':
+        this.epoch++;
+        this.echo?.halt();
+        return this.afterEcho(position, repeatsLeft, pass, range);
+      case 'reprise':
+        this.epoch++;
+        this.player.pause();
+        return this.advance(position);
+      case 'break':
+        this.clearTimer();
+        return this.playAt(position);
+    }
+  }
+
   /** FR-6.8：「读完了」—— 结束这一遍的录音、开始回放。不在录音时什么都不做。 */
   finishTake(): void {
     this.finishCurrentTake?.();

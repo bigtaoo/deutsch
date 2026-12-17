@@ -8,15 +8,17 @@
 // 这台设备的安全区有多高。
 //
 // ── 契约 ──
-//   1. 底部最多两层：**基座**（底部标签栏 或 音频条，两者互斥）+ **对齐进度**。
-//   2. 每一层挂载时把自己的实测高度报上来，这里换算出两个变量：
-//      `--base-bar-h`（基座高度，对齐条据此上移）与 `--bottom-inset`（总高度，
-//      页面内容据此留白，见 index.css 的 .app-content）。
+//   1. 底部最多三层：**基座**（底部标签栏 + 其上的音频条）+ **对齐进度**。
+//   2. 每一层挂载时把自己的实测高度报上来，这里换算出三个变量：
+//      `--tabbar-h`（标签栏高度，音频条据此上移）、`--base-bar-h`（基座高度，
+//      对齐条据此上移）与 `--bottom-inset`（总高度，页面内容据此留白，见 index.css 的 .app-content）。
 //   3. 优先级 音频条 > 对齐进度：有音频条在场时对齐进度默认折叠成一条进度线
 //      （见 AlignBar 的 collapsed 分支），点开才占一整行。
 //
-// 为什么基座取 max 而不是相加：标签栏与音频条按路由互斥（课程页隐藏标签栏），
-// 但切路由的那一帧两者可能同时挂着，取和会让页面底部抖一下。
+// ── 变更 98（§12.28）：标签栏与音频条不再互斥，而是叠放 ──
+// 三页结构里通听本身就是一个标签页，它的音频条要待在标签栏**之上**：标签栏贴底，
+// 音频条坐在 `--tabbar-h` 上，基座 = 两者之和。桌面上标签栏 `sm:hidden`，
+// 实测高度是 0，于是音频条照旧贴底 —— 同一套算法，不用分平台写。
 
 import { useEffect, useSyncExternalStore } from 'react';
 
@@ -25,18 +27,21 @@ type Layer = 'tabbar' | 'audio' | 'align';
 const heights = new Map<Layer, number>();
 const listeners = new Set<() => void>();
 
-/** 供 useSyncExternalStore 用的快照：只需要「音频条在不在」这一位。 */
+/** 供 useSyncExternalStore 用的快照：「音频条在不在」「标签栏在不在」各一位。 */
 let hasAudio = false;
+let hasTabbar = false;
 
 /** 底部总共占了多高 —— 跟读居中要在它变了的时候重新量一次（变更 96）。 */
 let inset = 0;
 const insetListeners = new Set<() => void>();
 
 function publish(): void {
-  const base = Math.max(heights.get('tabbar') ?? 0, heights.get('audio') ?? 0);
+  const tabbar = heights.get('tabbar') ?? 0;
+  const base = tabbar + (heights.get('audio') ?? 0);
   const total = base + (heights.get('align') ?? 0);
   if (typeof document !== 'undefined') {
     const root = document.documentElement.style;
+    root.setProperty('--tabbar-h', `${tabbar}px`);
     root.setProperty('--base-bar-h', `${base}px`);
     root.setProperty('--bottom-inset', `${total}px`);
   }
@@ -47,8 +52,11 @@ function publish(): void {
   // 按**在不在场**判断，不按高度：jsdom 里 offsetHeight 恒为 0，按高度判断会让
   // 测试环境永远认为没有音频条。
   const nextHasAudio = heights.has('audio');
-  if (nextHasAudio !== hasAudio) {
+  // 标签栏按**高度**判：桌面上它 `sm:hidden`，挂着但高度 0 —— 那时音频条贴底，要自己让开安全区。
+  const nextHasTabbar = (heights.get('tabbar') ?? 0) > 0;
+  if (nextHasAudio !== hasAudio || nextHasTabbar !== hasTabbar) {
     hasAudio = nextHasAudio;
+    hasTabbar = nextHasTabbar;
     for (const listener of listeners) listener();
   }
 }
@@ -115,6 +123,15 @@ export function useHasAudioBar(): boolean {
   return useSyncExternalStore(
     subscribe,
     () => hasAudio,
+    () => false,
+  );
+}
+
+/** 音频条用它决定要不要自己让开底部安全区：标签栏在下面垫着时，安全区归标签栏。 */
+export function useHasTabBar(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => hasTabbar,
     () => false,
   );
 }

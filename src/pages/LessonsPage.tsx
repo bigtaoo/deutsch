@@ -64,7 +64,7 @@ export function LessonsPage() {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto hidden text-title font-semibold sm:block">课程</h1>
+        <h1 className="mr-auto hidden text-title font-semibold sm:block">课程管理</h1>
         <Button onClick={() => navigate({ name: 'sources' })}>从 DW 导入</Button>
         <Button onClick={() => navigate({ name: 'import-book' })}>导入教材</Button>
         <Button variant="primary" onClick={() => navigate({ name: 'import' })}>
